@@ -50,7 +50,7 @@ object AuthManager {
     }
     val clientId =
         try {
-          context.getString(R.string.default_web_client_id)
+          context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName))
         } catch (_: Exception) {
           onUnauthenticated()
           return
@@ -96,7 +96,7 @@ object AuthManager {
             }
     val clientId =
         try {
-          context.getString(R.string.default_web_client_id)
+          context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName))
         } catch (_: Exception) {
           onAuthError("Falta la configuración de Google Sign-In (default_web_client_id)")
           return
