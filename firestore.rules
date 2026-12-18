@@ -1,0 +1,362 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.activeProfileName is string && data.activeProfileName.size() >= 1 && data.activeProfileName.size() <= 40 &&
+             data.youtubeOAuthConnected is bool;
+    }
+
+    function isValidViewingProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+             data.avatarColorHex is string && data.avatarColorHex.size() >= 1 && data.avatarColorHex.size() <= 16 &&
+             data.iconName is string && data.iconName.size() >= 1 && data.iconName.size() <= 40 &&
+             data.kidsSafeMode is bool;
+    }
+
+    function isValidUserSettings(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.designStyle in ['MATERIAL_3', 'LIQUID_GLASS', 'FLUENT'] &&
+             data.themeMode in ['SYSTEM', 'LIGHT', 'DARK'] &&
+             data.dynamicColors is bool &&
+             data.customAccentHex is string && data.customAccentHex.size() >= 1 && data.customAccentHex.size() <= 16 &&
+             data.glassTransparency is number && data.glassTransparency >= 0.0 && data.glassTransparency <= 1.0 &&
+             data.glassBlurDp is number && data.glassBlurDp >= 0.0 && data.glassBlurDp <= 40.0 &&
+             data.cardCornerRadiusDp is int && data.cardCornerRadiusDp >= 0 && data.cardCornerRadiusDp <= 36 &&
+             data.animationsEnabled is bool &&
+             data.visualDensity in ['COMPACT', 'STANDARD', 'EXPANDED'] &&
+             data.navMode in ['AUTO', 'BOTTOM', 'RAIL'] &&
+             data.autoAdaptDevice is bool &&
+             data.forceDeviceLayout in ['AUTO', 'PHONE', 'TABLET'] &&
+             data.foldableSupport is bool &&
+             data.tabletColumns is int && data.tabletColumns >= 1 && data.tabletColumns <= 6 &&
+             data.homeColumns is int && data.homeColumns >= 0 && data.homeColumns <= 6 &&
+             data.homeThumbnailSize in ['COMPACT', 'STANDARD', 'LARGE'] &&
+             data.homeShowChannel is bool &&
+             data.homeShowViews is bool &&
+             data.homeShowDate is bool &&
+             data.homeShowDuration is bool &&
+             data.homeMiniPreview is bool &&
+             data.preferredQualityWifi is string && data.preferredQualityWifi.size() >= 1 && data.preferredQualityWifi.size() <= 16 &&
+             data.preferredQualityCellular is string && data.preferredQualityCellular.size() >= 1 && data.preferredQualityCellular.size() <= 16 &&
+             (!('audioQualityMode' in data) || data.audioQualityMode in ['STUDIO', 'BALANCED', 'SAVER']) &&
+             (!('audioVolumePercent' in data) || (data.audioVolumePercent is int && data.audioVolumePercent >= 10 && data.audioVolumePercent <= 100)) &&
+             data.autoplayEnabled is bool &&
+             data.defaultSpeed is number && data.defaultSpeed >= 0.25 && data.defaultSpeed <= 2.0 &&
+             data.captionsEnabled is bool &&
+             data.captionSize in ['SMALL', 'MEDIUM', 'LARGE'] &&
+             data.preferredLanguage is string && data.preferredLanguage.size() >= 1 && data.preferredLanguage.size() <= 16 &&
+             data.preferredRegion is string && data.preferredRegion.size() >= 1 && data.preferredRegion.size() <= 8 &&
+             data.backgroundPlayPip is bool &&
+             data.doubleTapSeekSec is int && data.doubleTapSeekSec >= 5 && data.doubleTapSeekSec <= 30 &&
+             data.controlsHideDelayMs is int && data.controlsHideDelayMs >= 1000 && data.controlsHideDelayMs <= 10000 &&
+             data.gesturesEnabled is bool &&
+             data.cinemaModeDefault is bool &&
+             data.autoRotatePlayer is bool &&
+             data.shortsAutoplay is bool &&
+             data.shortsCompactUi is bool &&
+             data.shortsShowCreator is bool &&
+             data.navShowLabels is bool &&
+             data.thumbnailQuality in ['LOW', 'MEDIUM', 'HIGH'] &&
+             data.preloadEnabled is bool &&
+             data.batterySaverMode is bool &&
+             data.saveWatchHistory is bool &&
+             data.saveSearchHistory is bool &&
+             data.notifySubscriptions is bool &&
+             data.notifyRecommendations is bool &&
+             data.notifyReplies is bool;
+    }
+
+    function isValidLibraryEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.profileId is string && data.profileId.size() >= 1 && data.profileId.size() <= 64 &&
+             data.videoId is string && data.videoId.size() >= 1 && data.videoId.size() <= 64 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+             data.channelId is string && data.channelId.size() <= 100 &&
+             data.channelTitle is string && data.channelTitle.size() >= 1 && data.channelTitle.size() <= 150 &&
+             data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500 &&
+             data.durationText is string && data.durationText.size() <= 32 &&
+             data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 864000 &&
+             data.viewCountText is string && data.viewCountText.size() <= 40 &&
+             data.publishedAtText is string && data.publishedAtText.size() <= 40 &&
+             data.aspectRatio is number && data.aspectRatio >= 0.1 && data.aspectRatio <= 5.0 &&
+             data.shortVideo is bool &&
+             data.liveStream is bool &&
+             data.watchLater is bool &&
+             data.savedOffline is bool &&
+             data.liked is bool &&
+             data.watched is bool &&
+             data.lastPositionSec is int && data.lastPositionSec >= 0 && data.lastPositionSec <= 864000;
+    }
+
+    function isValidUserPlaylist(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+             data.description is string && data.description.size() <= 500 &&
+             data.videoIds is list && data.videoIds.size() <= 200 &&
+             (data.videoIds.size() == 0 || data.videoIds[0] is string) &&
+             data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500;
+    }
+
+    function isValidChannelSubscription(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 100 &&
+             data.channelTitle is string && data.channelTitle.size() >= 1 && data.channelTitle.size() <= 150 &&
+             data.avatarUrl is string && data.avatarUrl.size() <= 500 &&
+             data.subscriberCountText is string && data.subscriberCountText.size() <= 40 &&
+             data.notificationsEnabled is bool;
+    }
+
+    function isValidSearchHistoryEntry(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.query is string && data.query.size() >= 1 && data.query.size() <= 200 &&
+             data.filterType is string && data.filterType.size() >= 1 && data.filterType.size() <= 32;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == userId &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'activeProfileName', 'youtubeOAuthConnected', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'photoUrl', 'activeProfileName', 'youtubeOAuthConnected', 'createdAt', 'updatedAt']) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidUserProfile(incoming());
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'photoUrl', 'activeProfileName', 'youtubeOAuthConnected', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /profiles/{profileId} {
+        allow get: if isOwner(userId) && isValidId(profileId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(profileId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'name', 'avatarColorHex', 'iconName', 'kidsSafeMode', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'name', 'avatarColorHex', 'iconName', 'kidsSafeMode', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidViewingProfile(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(profileId) &&
+                         isValidViewingProfile(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'avatarColorHex', 'iconName', 'kidsSafeMode', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(profileId);
+      }
+
+      match /settings/{settingsId} {
+        allow get: if isOwner(userId) && isValidId(settingsId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(settingsId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'designStyle', 'themeMode', 'dynamicColors', 'customAccentHex',
+                           'glassTransparency', 'glassBlurDp', 'cardCornerRadiusDp', 'animationsEnabled',
+                           'visualDensity', 'navMode', 'autoAdaptDevice', 'forceDeviceLayout',
+                           'foldableSupport', 'tabletColumns', 'homeColumns', 'homeThumbnailSize',
+                           'homeShowChannel', 'homeShowViews', 'homeShowDate', 'homeShowDuration',
+                           'homeMiniPreview', 'preferredQualityWifi', 'preferredQualityCellular',
+                           'audioQualityMode', 'audioVolumePercent',
+                           'autoplayEnabled', 'defaultSpeed', 'captionsEnabled', 'captionSize',
+                           'preferredLanguage', 'preferredRegion', 'backgroundPlayPip',
+                           'doubleTapSeekSec', 'controlsHideDelayMs', 'gesturesEnabled',
+                           'cinemaModeDefault', 'autoRotatePlayer', 'shortsAutoplay',
+                           'shortsCompactUi', 'shortsShowCreator', 'navShowLabels',
+                           'thumbnailQuality', 'preloadEnabled', 'batterySaverMode',
+                           'saveWatchHistory', 'saveSearchHistory', 'notifySubscriptions',
+                           'notifyRecommendations', 'notifyReplies', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'designStyle', 'themeMode', 'dynamicColors', 'customAccentHex',
+                           'glassTransparency', 'glassBlurDp', 'cardCornerRadiusDp', 'animationsEnabled',
+                           'visualDensity', 'navMode', 'autoAdaptDevice', 'forceDeviceLayout',
+                           'foldableSupport', 'tabletColumns', 'homeColumns', 'homeThumbnailSize',
+                           'homeShowChannel', 'homeShowViews', 'homeShowDate', 'homeShowDuration',
+                           'homeMiniPreview', 'preferredQualityWifi', 'preferredQualityCellular',
+                           'audioQualityMode', 'audioVolumePercent',
+                           'autoplayEnabled', 'defaultSpeed', 'captionsEnabled', 'captionSize',
+                           'preferredLanguage', 'preferredRegion', 'backgroundPlayPip',
+                           'doubleTapSeekSec', 'controlsHideDelayMs', 'gesturesEnabled',
+                           'cinemaModeDefault', 'autoRotatePlayer', 'shortsAutoplay',
+                           'shortsCompactUi', 'shortsShowCreator', 'navShowLabels',
+                           'thumbnailQuality', 'preloadEnabled', 'batterySaverMode',
+                           'saveWatchHistory', 'saveSearchHistory', 'notifySubscriptions',
+                           'notifyRecommendations', 'notifyReplies', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidUserSettings(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(settingsId) &&
+                         isValidUserSettings(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'designStyle', 'themeMode', 'dynamicColors', 'customAccentHex',
+                           'glassTransparency', 'glassBlurDp', 'cardCornerRadiusDp', 'animationsEnabled',
+                           'visualDensity', 'navMode', 'autoAdaptDevice', 'forceDeviceLayout',
+                           'foldableSupport', 'tabletColumns', 'homeColumns', 'homeThumbnailSize',
+                           'homeShowChannel', 'homeShowViews', 'homeShowDate', 'homeShowDuration',
+                           'homeMiniPreview', 'preferredQualityWifi', 'preferredQualityCellular',
+                           'audioQualityMode', 'audioVolumePercent',
+                           'autoplayEnabled', 'defaultSpeed', 'captionsEnabled', 'captionSize',
+                           'preferredLanguage', 'preferredRegion', 'backgroundPlayPip',
+                           'doubleTapSeekSec', 'controlsHideDelayMs', 'gesturesEnabled',
+                           'cinemaModeDefault', 'autoRotatePlayer', 'shortsAutoplay',
+                           'shortsCompactUi', 'shortsShowCreator', 'navShowLabels',
+                           'thumbnailQuality', 'preloadEnabled', 'batterySaverMode',
+                           'saveWatchHistory', 'saveSearchHistory', 'notifySubscriptions',
+                           'notifyRecommendations', 'notifyReplies', 'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(settingsId);
+      }
+
+      match /library/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll([
+                           'userId', 'profileId', 'videoId', 'title', 'channelId', 'channelTitle',
+                           'thumbnailUrl', 'durationText', 'durationSeconds', 'viewCountText',
+                           'publishedAtText', 'aspectRatio', 'shortVideo', 'liveStream',
+                           'watchLater', 'savedOffline', 'liked', 'watched', 'lastPositionSec',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'profileId', 'videoId', 'title', 'channelId', 'channelTitle',
+                           'thumbnailUrl', 'durationText', 'durationSeconds', 'viewCountText',
+                           'publishedAtText', 'aspectRatio', 'shortVideo', 'liveStream',
+                           'watchLater', 'savedOffline', 'liked', 'watched', 'lastPositionSec',
+                           'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidLibraryEntry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidLibraryEntry(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'profileId', 'videoId', 'title', 'channelId', 'channelTitle',
+                           'thumbnailUrl', 'durationText', 'durationSeconds', 'viewCountText',
+                           'publishedAtText', 'aspectRatio', 'shortVideo', 'liveStream',
+                           'watchLater', 'savedOffline', 'liked', 'watched', 'lastPositionSec',
+                           'updatedAt'
+                         ]);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+
+      match /playlists/{playlistId} {
+        allow get: if isOwner(userId) && isValidId(playlistId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'title', 'description', 'videoIds', 'thumbnailUrl', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'description', 'videoIds', 'thumbnailUrl', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidUserPlaylist(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(playlistId) &&
+                         isValidUserPlaylist(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'description', 'videoIds', 'thumbnailUrl', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(playlistId);
+      }
+
+      match /subscriptions/{channelId} {
+        allow get: if isOwner(userId) && isValidId(channelId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(channelId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'channelId', 'channelTitle', 'avatarUrl', 'subscriberCountText', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'channelId', 'channelTitle', 'avatarUrl', 'subscriberCountText', 'notificationsEnabled', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidChannelSubscription(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(channelId) &&
+                         isValidChannelSubscription(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['channelTitle', 'avatarUrl', 'subscriberCountText', 'notificationsEnabled', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(channelId);
+      }
+
+      match /search_history/{entryId} {
+        allow get: if isOwner(userId) && isValidId(entryId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         incoming().userId == userId &&
+                         incoming().keys().hasAll(['userId', 'query', 'filterType', 'createdAt', 'updatedAt']) &&
+                         incoming().keys().hasOnly(['userId', 'query', 'filterType', 'createdAt', 'updatedAt']) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidSearchHistoryEntry(incoming());
+        allow update: if isOwner(userId) &&
+                         isValidId(entryId) &&
+                         isValidSearchHistoryEntry(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['query', 'filterType', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(entryId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "TubeYou",
+  "description": "Adaptive YouTube client for phones, tablets, and foldables with Material 3 Expressive, Liquid Glass, and Fluent Design themes, smart player, Shorts, cloud sync, and TubeYou Mod settings.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,223 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated TubeYou user account metadata synced across devices.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name from Google Sign-In." },
+        "email": { "type": "string", "description": "Optional email address." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "activeProfileName": { "type": "string", "description": "Active sub-profile name." },
+        "youtubeOAuthConnected": { "type": "boolean", "description": "Whether YouTube OAuth 2.0 scope is authorized." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": ["userId", "displayName", "activeProfileName", "youtubeOAuthConnected", "createdAt", "updatedAt"]
+    },
+    "ViewingProfile": {
+      "title": "ViewingProfile",
+      "description": "Multiple viewing profiles under a user account.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "avatarColorHex": { "type": "string" },
+        "iconName": { "type": "string" },
+        "kidsSafeMode": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "avatarColorHex", "iconName", "kidsSafeMode", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "TubeYou Mod and YouTube general settings synced per user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "designStyle": { "type": "string", "enum": ["MATERIAL_3", "LIQUID_GLASS", "FLUENT"] },
+        "themeMode": { "type": "string", "enum": ["SYSTEM", "LIGHT", "DARK"] },
+        "dynamicColors": { "type": "boolean" },
+        "customAccentHex": { "type": "string" },
+        "glassTransparency": { "type": "number" },
+        "glassBlurDp": { "type": "number" },
+        "cardCornerRadiusDp": { "type": "integer" },
+        "animationsEnabled": { "type": "boolean" },
+        "visualDensity": { "type": "string", "enum": ["COMPACT", "STANDARD", "EXPANDED"] },
+        "navMode": { "type": "string", "enum": ["AUTO", "BOTTOM", "RAIL"] },
+        "autoAdaptDevice": { "type": "boolean" },
+        "forceDeviceLayout": { "type": "string", "enum": ["AUTO", "PHONE", "TABLET"] },
+        "foldableSupport": { "type": "boolean" },
+        "tabletColumns": { "type": "integer" },
+        "homeColumns": { "type": "integer" },
+        "homeThumbnailSize": { "type": "string", "enum": ["COMPACT", "STANDARD", "LARGE"] },
+        "homeShowChannel": { "type": "boolean" },
+        "homeShowViews": { "type": "boolean" },
+        "homeShowDate": { "type": "boolean" },
+        "homeShowDuration": { "type": "boolean" },
+        "homeMiniPreview": { "type": "boolean" },
+        "preferredQualityWifi": { "type": "string" },
+        "preferredQualityCellular": { "type": "string" },
+        "audioQualityMode": { "type": "string", "enum": ["STUDIO", "BALANCED", "SAVER"] },
+        "audioVolumePercent": { "type": "integer" },
+        "autoplayEnabled": { "type": "boolean" },
+        "defaultSpeed": { "type": "number" },
+        "captionsEnabled": { "type": "boolean" },
+        "captionSize": { "type": "string", "enum": ["SMALL", "MEDIUM", "LARGE"] },
+        "preferredLanguage": { "type": "string" },
+        "preferredRegion": { "type": "string" },
+        "backgroundPlayPip": { "type": "boolean" },
+        "doubleTapSeekSec": { "type": "integer" },
+        "controlsHideDelayMs": { "type": "integer" },
+        "gesturesEnabled": { "type": "boolean" },
+        "cinemaModeDefault": { "type": "boolean" },
+        "autoRotatePlayer": { "type": "boolean" },
+        "shortsAutoplay": { "type": "boolean" },
+        "shortsCompactUi": { "type": "boolean" },
+        "shortsShowCreator": { "type": "boolean" },
+        "navShowLabels": { "type": "boolean" },
+        "thumbnailQuality": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"] },
+        "preloadEnabled": { "type": "boolean" },
+        "batterySaverMode": { "type": "boolean" },
+        "saveWatchHistory": { "type": "boolean" },
+        "saveSearchHistory": { "type": "boolean" },
+        "notifySubscriptions": { "type": "boolean" },
+        "notifyRecommendations": { "type": "boolean" },
+        "notifyReplies": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "designStyle", "themeMode", "dynamicColors", "customAccentHex",
+        "glassTransparency", "glassBlurDp", "cardCornerRadiusDp", "animationsEnabled",
+        "visualDensity", "navMode", "autoAdaptDevice", "forceDeviceLayout",
+        "foldableSupport", "tabletColumns", "homeColumns", "homeThumbnailSize",
+        "homeShowChannel", "homeShowViews", "homeShowDate", "homeShowDuration",
+        "homeMiniPreview", "preferredQualityWifi", "preferredQualityCellular",
+        "audioQualityMode", "audioVolumePercent",
+        "autoplayEnabled", "defaultSpeed", "captionsEnabled", "captionSize",
+        "preferredLanguage", "preferredRegion", "backgroundPlayPip",
+        "doubleTapSeekSec", "controlsHideDelayMs", "gesturesEnabled",
+        "cinemaModeDefault", "autoRotatePlayer", "shortsAutoplay",
+        "shortsCompactUi", "shortsShowCreator", "navShowLabels",
+        "thumbnailQuality", "preloadEnabled", "batterySaverMode",
+        "saveWatchHistory", "saveSearchHistory", "notifySubscriptions",
+        "notifyRecommendations", "notifyReplies", "createdAt", "updatedAt"
+      ]
+    },
+    "LibraryEntry": {
+      "title": "LibraryEntry",
+      "description": "Synced watch history, watch later, saved metadata, and liked video state.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "profileId": { "type": "string" },
+        "videoId": { "type": "string" },
+        "title": { "type": "string" },
+        "channelId": { "type": "string" },
+        "channelTitle": { "type": "string" },
+        "thumbnailUrl": { "type": "string" },
+        "durationText": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "viewCountText": { "type": "string" },
+        "publishedAtText": { "type": "string" },
+        "aspectRatio": { "type": "number" },
+        "shortVideo": { "type": "boolean" },
+        "liveStream": { "type": "boolean" },
+        "watchLater": { "type": "boolean" },
+        "savedOffline": { "type": "boolean" },
+        "liked": { "type": "boolean" },
+        "watched": { "type": "boolean" },
+        "lastPositionSec": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "profileId", "videoId", "title", "channelId", "channelTitle",
+        "thumbnailUrl", "durationText", "durationSeconds", "viewCountText",
+        "publishedAtText", "aspectRatio", "shortVideo", "liveStream",
+        "watchLater", "savedOffline", "liked", "watched", "lastPositionSec",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "UserPlaylist": {
+      "title": "UserPlaylist",
+      "description": "Custom playlists created or synced by the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "description": { "type": "string" },
+        "videoIds": { "type": "array" },
+        "thumbnailUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "description", "videoIds", "thumbnailUrl", "createdAt", "updatedAt"]
+    },
+    "ChannelSubscription": {
+      "title": "ChannelSubscription",
+      "description": "Subscribed YouTube channels synced for the user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "channelId": { "type": "string" },
+        "channelTitle": { "type": "string" },
+        "avatarUrl": { "type": "string" },
+        "subscriberCountText": { "type": "string" },
+        "notificationsEnabled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "channelId", "channelTitle", "avatarUrl",
+        "subscriberCountText", "notificationsEnabled", "createdAt", "updatedAt"
+      ]
+    },
+    "SearchHistoryEntry": {
+      "title": "SearchHistoryEntry",
+      "description": "Synced global search history queries.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "query": { "type": "string" },
+        "filterType": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "query", "filterType", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user account metadata."
+    },
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": { "$ref": "#/entities/ViewingProfile" },
+      "description": "User viewing sub-profiles."
+    },
+    "/users/{userId}/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Synced TubeYou Mod and YouTube general settings."
+    },
+    "/users/{userId}/library/{entryId}": {
+      "schema": { "$ref": "#/entities/LibraryEntry" },
+      "description": "Watch history, watch later, saved metadata, and liked items."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": { "$ref": "#/entities/UserPlaylist" },
+      "description": "User playlists."
+    },
+    "/users/{userId}/subscriptions/{channelId}": {
+      "schema": { "$ref": "#/entities/ChannelSubscription" },
+      "description": "User subscribed YouTube channels."
+    },
+    "/users/{userId}/search_history/{entryId}": {
+      "schema": { "$ref": "#/entities/SearchHistoryEntry" },
+      "description": "User search history."
+    }
+  }
+}
