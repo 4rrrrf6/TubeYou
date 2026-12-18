@@ -37,10 +37,24 @@ jobs:
             printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
 
+      - name: Restore cached debug keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: tubeyou-debug-keystore-v1
+
       - name: Prepare debug keystore
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
+          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > debug.keystore
+            echo "Using DEBUG_KEYSTORE_BASE64 secret"
+          elif [ -f debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "Using repository debug.keystore.base64"
+          elif [ -f debug.keystore ]; then
+            echo "Using cached debug.keystore"
           else
             keytool -genkeypair -v \
               -keystore debug.keystore \
@@ -52,6 +66,7 @@ jobs:
               -validity 10000 \
               -dname "CN=Android Debug,O=Android,C=US"
           fi
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1:|SHA256:" || true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
