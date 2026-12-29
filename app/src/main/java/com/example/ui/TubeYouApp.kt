@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -47,7 +48,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -76,6 +79,7 @@ import com.example.player.YouTubeSmartPlayerScreen
 import com.example.ui.theme.LocalTubeYouTokens
 import com.example.ui.theme.TubeYouTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
@@ -96,24 +100,70 @@ enum class TubeYouTab(
 
 @Composable
 fun TubeYouApp(isInPictureInPicture: Boolean) {
-  var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+  val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val prefsStore = remember(context) { LocalPreferencesStore(context) }
+  val firebaseReady = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+  val persistedGuest by prefsStore.guestMode.collectAsStateWithLifecycle(initialValue = false)
+  var localGuestOverride by remember { mutableStateOf<Boolean?>(null) }
+  val isGuestMode = localGuestOverride ?: persistedGuest
 
-  DisposableEffect(Unit) {
-    val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
-    Firebase.auth.addAuthStateListener(listener)
-    onDispose { Firebase.auth.removeAuthStateListener(listener) }
+  var currentUser by remember {
+    mutableStateOf(if (firebaseReady) Firebase.auth.currentUser else null)
+  }
+
+  DisposableEffect(firebaseReady) {
+    if (!firebaseReady) {
+      onDispose {}
+    } else {
+      val listener = FirebaseAuth.AuthStateListener { auth ->
+        currentUser = auth.currentUser
+        if (auth.currentUser != null) {
+          localGuestOverride = false
+        }
+      }
+      Firebase.auth.addAuthStateListener(listener)
+      onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
   }
 
   val user = currentUser
-  if (user == null) {
-    TubeYouTheme(settings = UserSettings()) {
-      AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
-    }
-  } else {
+  if (user != null) {
     key(user.uid) {
       AuthenticatedTubeYouShell(
           user = user,
+          isGuestMode = false,
           isInPictureInPicture = isInPictureInPicture,
+          onExitGuestMode = {},
+      )
+    }
+  } else if (isGuestMode) {
+    key("local_guest") {
+      AuthenticatedTubeYouShell(
+          user = null,
+          isGuestMode = true,
+          isInPictureInPicture = isInPictureInPicture,
+          onExitGuestMode = {
+            localGuestOverride = false
+            scope.launch { prefsStore.setGuestMode(false) }
+          },
+      )
+    }
+  } else {
+    TubeYouTheme(settings = UserSettings()) {
+      AuthScreen(
+          firebaseAvailable = firebaseReady,
+          onAuthSuccess = {
+            if (firebaseReady) {
+              localGuestOverride = false
+              scope.launch { prefsStore.setGuestMode(false) }
+              currentUser = Firebase.auth.currentUser
+            }
+          },
+          onContinueAsGuest = {
+            localGuestOverride = true
+            scope.launch { prefsStore.setGuestMode(true) }
+          },
       )
     }
   }
@@ -121,36 +171,45 @@ fun TubeYouApp(isInPictureInPicture: Boolean) {
 
 @Composable
 private fun AuthenticatedTubeYouShell(
-    user: FirebaseUser,
+    user: FirebaseUser?,
+    isGuestMode: Boolean,
     isInPictureInPicture: Boolean,
+    onExitGuestMode: () -> Unit,
 ) {
   val context = LocalContext.current
+  val vmKey = if (isGuestMode || user == null) "local_guest" else user.uid
   val vm: TubeYouViewModel =
       viewModel(
-          key = user.uid,
+          key = vmKey,
           factory = viewModelFactory {
             initializer {
               val app = checkNotNull(this[APPLICATION_KEY])
-              val dbId = app.getString(R.string.firestore_database_id)
-              val firestore = FirebaseFirestore.getInstance(dbId)
               val room = TubeYouDatabase.getInstance(app)
+              val cloudRepo =
+                  if (isGuestMode || user == null || FirebaseApp.getApps(app).isEmpty()) {
+                    null
+                  } else {
+                    val dbId = app.getString(R.string.firestore_database_id)
+                    FirestoreRepository(FirebaseFirestore.getInstance(dbId))
+                  }
               TubeYouViewModel(
-                  currentUserId = user.uid,
-                  firestoreRepo = FirestoreRepository(firestore),
+                  currentUserId = user?.uid ?: "guest",
+                  firestoreRepo = cloudRepo,
                   youTubeRepo = YouTubeRepository(room.cachedVideoDao()),
                   prefsStore = LocalPreferencesStore(app),
                   localSearchDao = room.localSearchDao(),
                   appContext = app,
+                  isGuestMode = isGuestMode || cloudRepo == null,
               )
             }
           },
       )
 
-  LaunchedEffect(user.uid) {
+  LaunchedEffect(vmKey) {
     vm.syncUserSession(
-        displayName = user.displayName ?: "Usuario Google",
-        email = user.email,
-        photoUrl = user.photoUrl?.toString(),
+        displayName = user?.displayName ?: "Invitado",
+        email = user?.email,
+        photoUrl = user?.photoUrl?.toString(),
     )
   }
 
@@ -406,6 +465,7 @@ private fun AuthenticatedTubeYouShell(
                         onClearCache = { includeOff -> vm.clearRoomCache(includeOff) },
                         onShowMessage = { msg -> vm.postBanner(msg) },
                         onBack = { showSettingsScreen = false },
+                        onSignOutOverride = if (isGuestMode) onExitGuestMode else null,
                     )
                   }
                   activeChannel != null -> {

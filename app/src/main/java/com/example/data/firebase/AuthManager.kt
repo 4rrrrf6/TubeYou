@@ -33,6 +33,16 @@ object AuthManager {
   private const val YOUTUBE_READONLY_SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
   private const val YOUTUBE_FORCE_SSL_SCOPE = "https://www.googleapis.com/auth/youtube.force-ssl"
 
+  private fun resolveDefaultWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (resId == 0) return null
+    return try {
+      context.getString(resId).takeIf { it.isNotBlank() }
+    } catch (_: Exception) {
+      null
+    }
+  }
+
   fun attemptAutoSignIn(
       context: Context,
       credentialManager: CredentialManager,
@@ -49,12 +59,11 @@ object AuthManager {
       return
     }
     val clientId =
-        try {
-          context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName))
-        } catch (_: Exception) {
-          onUnauthenticated()
-          return
-        }
+        resolveDefaultWebClientId(context)
+            ?: run {
+              onUnauthenticated()
+              return
+            }
     val googleIdOption =
         GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(true)
@@ -95,12 +104,11 @@ object AuthManager {
               return
             }
     val clientId =
-        try {
-          context.getString(context.resources.getIdentifier("default_web_client_id", "string", context.packageName))
-        } catch (_: Exception) {
-          onAuthError("Falta la configuración de Google Sign-In (default_web_client_id)")
-          return
-        }
+        resolveDefaultWebClientId(context)
+            ?: run {
+              onAuthError("Falta la configuración de Google Sign-In (default_web_client_id)")
+              return
+            }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
     scope.launch {
@@ -115,7 +123,18 @@ object AuthManager {
         }
       } catch (e: GetCredentialCancellationException) {
         Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-        onAuthCancelled()
+        val msg = e.message.orEmpty()
+        if (msg.contains("28444") ||
+            msg.contains("reauth", ignoreCase = true) ||
+            msg.contains("developer console", ignoreCase = true) ||
+            msg.contains("sha", ignoreCase = true) ||
+            msg.contains("failed", ignoreCase = true) ||
+            msg.contains("credential", ignoreCase = true)
+        ) {
+          onAuthError("Error de Google Sign-In: $msg")
+        } else {
+          onAuthCancelled()
+        }
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {

@@ -35,6 +35,7 @@ class LocalPreferencesStore(private val context: Context) {
     val TABLET_COLS = intPreferencesKey("tablet_cols")
     val HOME_COLS = intPreferencesKey("home_cols")
     val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
+    val GUEST_MODE = booleanPreferencesKey("guest_mode")
   }
 
   val cachedSettings: Flow<UserSettings> =
@@ -61,6 +62,9 @@ class LocalPreferencesStore(private val context: Context) {
   val activeProfileId: Flow<String> =
       context.tubeYouDataStore.data.map { prefs -> prefs[Keys.ACTIVE_PROFILE_ID] ?: "default" }
 
+  val guestMode: Flow<Boolean> =
+      context.tubeYouDataStore.data.map { prefs -> prefs[Keys.GUEST_MODE] ?: false }
+
   suspend fun saveSettingsSnapshot(settings: UserSettings) {
     context.tubeYouDataStore.edit { prefs ->
       prefs[Keys.DESIGN_STYLE] = settings.designStyle
@@ -83,5 +87,9 @@ class LocalPreferencesStore(private val context: Context) {
 
   suspend fun setActiveProfileId(profileId: String) {
     context.tubeYouDataStore.edit { prefs -> prefs[Keys.ACTIVE_PROFILE_ID] = profileId }
+  }
+
+  suspend fun setGuestMode(enabled: Boolean) {
+    context.tubeYouDataStore.edit { prefs -> prefs[Keys.GUEST_MODE] = enabled }
   }
 }

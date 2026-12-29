@@ -79,12 +79,39 @@ data class ChannelRouteTarget(
 
 class TubeYouViewModel(
     private val currentUserId: String,
-    private val firestoreRepo: FirestoreRepository,
+    private val firestoreRepo: FirestoreRepository?,
     private val youTubeRepo: YouTubeRepository,
     private val prefsStore: LocalPreferencesStore,
     private val localSearchDao: LocalSearchDao,
     private val appContext: Context,
+    private val isGuestMode: Boolean = false,
 ) : ViewModel() {
+
+  private val useCloud: Boolean get() = !isGuestMode && firestoreRepo != null
+
+  private val _localUserProfile =
+      MutableStateFlow<UserProfile?>(
+          if (isGuestMode) {
+            UserProfile(
+                id = "guest",
+                userId = "guest",
+                displayName = "Invitado",
+                email = "Modo local (sin cuenta)",
+                activeProfileName = "Principal",
+            )
+          } else {
+            null
+          }
+      )
+  private val _localViewingProfiles =
+      MutableStateFlow(
+          if (isGuestMode) listOf(ViewingProfile(id = "default", userId = "guest", name = "Principal"))
+          else emptyList()
+      )
+  private val _localLibraryEntries = MutableStateFlow<List<LibraryEntry>>(emptyList())
+  private val _localPlaylists = MutableStateFlow<List<UserPlaylist>>(emptyList())
+  private val _localSubscriptions = MutableStateFlow<List<ChannelSubscription>>(emptyList())
+  private val _localSearchHistory = MutableStateFlow<List<SearchHistoryEntry>>(emptyList())
 
   private val _selectedCategory = MutableStateFlow(FeedCategory.ALL)
   val selectedCategory: StateFlow<FeedCategory> = _selectedCategory.asStateFlow()
@@ -165,64 +192,93 @@ class TubeYouViewModel(
   val hasApiKey: Boolean get() = youTubeRepo.hasConfiguredApiKey()
 
   val userProfile: StateFlow<UserProfile?> =
-      firestoreRepo.observeUserProfile(currentUserId)
-          .catch { e ->
-            if (e is CancellationException) throw e
-            emit(null)
-          }
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+      if (useCloud) {
+        firestoreRepo!!.observeUserProfile(currentUserId)
+            .catch { e ->
+              if (e is CancellationException) throw e
+              emit(null)
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), null)
+      } else {
+        _localUserProfile.asStateFlow()
+      }
 
   val viewingProfiles: StateFlow<List<ViewingProfile>> =
-      firestoreRepo.observeViewingProfiles(currentUserId)
-          .catch { e ->
-            if (e is CancellationException) throw e
-            emit(emptyList())
-          }
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      if (useCloud) {
+        firestoreRepo!!.observeViewingProfiles(currentUserId)
+            .catch { e ->
+              if (e is CancellationException) throw e
+              emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      } else {
+        _localViewingProfiles.asStateFlow()
+      }
 
   val settings: StateFlow<UserSettings> =
-      combine(
-              prefsStore.cachedSettings,
-              firestoreRepo.observeUserSettings(currentUserId).catch { e ->
-                if (e is CancellationException) throw e
-                emit(null)
-              },
-          ) { local, remote ->
-            remote ?: local
-          }
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UserSettings())
+      if (useCloud) {
+        combine(
+                prefsStore.cachedSettings,
+                firestoreRepo!!.observeUserSettings(currentUserId).catch { e ->
+                  if (e is CancellationException) throw e
+                  emit(null)
+                },
+            ) { local, remote ->
+              remote ?: local
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UserSettings())
+      } else {
+        prefsStore.cachedSettings
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UserSettings())
+      }
 
   val libraryEntries: StateFlow<List<LibraryEntry>> =
-      firestoreRepo.observeLibrary(currentUserId)
-          .catch { e ->
-            if (e is CancellationException) throw e
-            emit(emptyList())
-          }
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      if (useCloud) {
+        firestoreRepo!!.observeLibrary(currentUserId)
+            .catch { e ->
+              if (e is CancellationException) throw e
+              emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      } else {
+        _localLibraryEntries.asStateFlow()
+      }
 
   val playlists: StateFlow<List<UserPlaylist>> =
-      firestoreRepo.observePlaylists(currentUserId)
-          .catch { e ->
-            if (e is CancellationException) throw e
-            emit(emptyList())
-          }
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      if (useCloud) {
+        firestoreRepo!!.observePlaylists(currentUserId)
+            .catch { e ->
+              if (e is CancellationException) throw e
+              emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      } else {
+        _localPlaylists.asStateFlow()
+      }
 
   val subscriptions: StateFlow<List<ChannelSubscription>> =
-      firestoreRepo.observeSubscriptions(currentUserId)
-          .catch { e ->
-            if (e is CancellationException) throw e
-            emit(emptyList())
-          }
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      if (useCloud) {
+        firestoreRepo!!.observeSubscriptions(currentUserId)
+            .catch { e ->
+              if (e is CancellationException) throw e
+              emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      } else {
+        _localSubscriptions.asStateFlow()
+      }
 
   val searchHistory: StateFlow<List<SearchHistoryEntry>> =
-      firestoreRepo.observeSearchHistory(currentUserId)
-          .catch { e ->
-            if (e is CancellationException) throw e
-            emit(emptyList())
-          }
-          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      if (useCloud) {
+        firestoreRepo!!.observeSearchHistory(currentUserId)
+            .catch { e ->
+              if (e is CancellationException) throw e
+              emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), emptyList())
+      } else {
+        _localSearchHistory.asStateFlow()
+      }
 
   val offlineSavedVideos: StateFlow<List<YouTubeVideo>> =
       youTubeRepo.observeOfflineSaved()
@@ -394,11 +450,56 @@ class TubeYouViewModel(
     _statusBanner.value = "Cuenta de Google vinculada al reproductor de YouTube"
   }
 
+  private fun upsertLocalLibrary(
+      video: YouTubeVideo,
+      watchLater: Boolean? = null,
+      savedOffline: Boolean? = null,
+      liked: Boolean? = null,
+      watched: Boolean? = null,
+      lastPositionSec: Int? = null,
+  ) {
+    val cur = _localLibraryEntries.value.toMutableList()
+    val idx = cur.indexOfFirst { it.videoId == video.id }
+    val base =
+        if (idx >= 0) cur[idx]
+        else
+          LibraryEntry(
+              id = video.id,
+              userId = "guest",
+              profileId = _activeProfileId.value,
+              videoId = video.id,
+              title = video.title,
+              channelId = video.channelId,
+              channelTitle = video.channelTitle,
+              thumbnailUrl = video.thumbnailUrl,
+              durationText = video.durationText,
+              durationSeconds = video.durationSeconds,
+              viewCountText = video.viewCountText,
+              publishedAtText = video.publishedAtText,
+              aspectRatio = video.aspectRatio.toDouble(),
+              shortVideo = video.isShort,
+              liveStream = video.isLive,
+          )
+    val updated =
+        base.copy(
+            watchLater = watchLater ?: base.watchLater,
+            savedOffline = savedOffline ?: base.savedOffline,
+            liked = liked ?: base.liked,
+            watched = watched ?: base.watched,
+            lastPositionSec = lastPositionSec ?: base.lastPositionSec,
+        )
+    if (idx >= 0) cur.removeAt(idx)
+    cur.add(0, updated)
+    _localLibraryEntries.value = cur
+  }
+
   fun syncUserSession(displayName: String, email: String?, photoUrl: String?) {
     viewModelScope.launch {
       val linked = withContext(Dispatchers.IO) { checkGoogleYouTubeCookies() }
       _isGoogleYouTubeLinked.value = linked
-      firestoreRepo.ensureUserInitialized(displayName, email, photoUrl)
+      if (useCloud) {
+        firestoreRepo!!.ensureUserInitialized(displayName, email, photoUrl)
+      }
     }
   }
 
@@ -406,9 +507,11 @@ class TubeYouViewModel(
     val updated = transform(settings.value)
     viewModelScope.launch {
       prefsStore.saveSettingsSnapshot(updated)
-      val result = firestoreRepo.saveSettings(updated)
-      if (result.isFailure) {
-        _statusBanner.value = "Ajustes guardados localmente (sin conexión a la nube)"
+      if (useCloud) {
+        val result = firestoreRepo!!.saveSettings(updated)
+        if (result.isFailure) {
+          _statusBanner.value = "Ajustes guardados localmente (sin conexión a la nube)"
+        }
       }
     }
   }
@@ -527,7 +630,20 @@ class TubeYouViewModel(
       val activeProf = viewingProfiles.value.firstOrNull { it.id == _activeProfileId.value }
       if (cfg.saveSearchHistory) {
         localSearchDao.upsertSearch(LocalSearchEntity(clean, _searchFilter.value.name))
-        firestoreRepo.saveSearchQuery(clean, _searchFilter.value.name)
+        if (useCloud) {
+          firestoreRepo!!.saveSearchQuery(clean, _searchFilter.value.name)
+        } else {
+          val cur = _localSearchHistory.value.filterNot { it.query.equals(clean, ignoreCase = true) }
+          _localSearchHistory.value =
+              listOf(
+                  SearchHistoryEntry(
+                      id = "q_${System.currentTimeMillis()}",
+                      userId = "guest",
+                      query = clean,
+                      filterType = _searchFilter.value.name,
+                  )
+              ) + cur.take(29)
+        }
       }
       val result =
           youTubeRepo.searchGlobal(
@@ -683,12 +799,20 @@ class TubeYouViewModel(
 
     viewModelScope.launch {
       if (cfg.saveWatchHistory) {
-        firestoreRepo.upsertLibraryEntry(
-            profileId = _activeProfileId.value,
-            video = video,
-            watched = true,
-            lastPositionSec = existing?.lastPositionSec ?: 0,
-        )
+        if (useCloud) {
+          firestoreRepo!!.upsertLibraryEntry(
+              profileId = _activeProfileId.value,
+              video = video,
+              watched = true,
+              lastPositionSec = existing?.lastPositionSec ?: 0,
+          )
+        } else {
+          upsertLocalLibrary(
+              video = video,
+              watched = true,
+              lastPositionSec = existing?.lastPositionSec ?: 0,
+          )
+        }
       }
 
       val details =
@@ -826,12 +950,20 @@ class TubeYouViewModel(
     val v = cur.currentVideo ?: return
     if (!settings.value.saveWatchHistory) return
     viewModelScope.launch {
-      firestoreRepo.upsertLibraryEntry(
-          profileId = _activeProfileId.value,
-          video = v,
-          watched = true,
-          lastPositionSec = cur.currentPositionSec,
-      )
+      if (useCloud) {
+        firestoreRepo!!.upsertLibraryEntry(
+            profileId = _activeProfileId.value,
+            video = v,
+            watched = true,
+            lastPositionSec = cur.currentPositionSec,
+        )
+      } else {
+        upsertLocalLibrary(
+            video = v,
+            watched = true,
+            lastPositionSec = cur.currentPositionSec,
+        )
+      }
     }
   }
 
@@ -856,11 +988,15 @@ class TubeYouViewModel(
   fun toggleWatchLater(video: YouTubeVideo) {
     val current = libraryEntries.value.firstOrNull { it.videoId == video.id }?.watchLater ?: false
     viewModelScope.launch {
-      firestoreRepo.upsertLibraryEntry(
-          profileId = _activeProfileId.value,
-          video = video,
-          watchLater = !current,
-      )
+      if (useCloud) {
+        firestoreRepo!!.upsertLibraryEntry(
+            profileId = _activeProfileId.value,
+            video = video,
+            watchLater = !current,
+        )
+      } else {
+        upsertLocalLibrary(video = video, watchLater = !current)
+      }
       _statusBanner.value = if (!current) "Añadido a Ver más tarde" else "Quitado de Ver más tarde"
     }
   }
@@ -869,11 +1005,15 @@ class TubeYouViewModel(
     val current = libraryEntries.value.firstOrNull { it.videoId == video.id }?.savedOffline ?: false
     viewModelScope.launch {
       youTubeRepo.markSavedOffline(video, !current)
-      firestoreRepo.upsertLibraryEntry(
-          profileId = _activeProfileId.value,
-          video = video,
-          savedOffline = !current,
-      )
+      if (useCloud) {
+        firestoreRepo!!.upsertLibraryEntry(
+            profileId = _activeProfileId.value,
+            video = video,
+            savedOffline = !current,
+        )
+      } else {
+        upsertLocalLibrary(video = video, savedOffline = !current)
+      }
       _statusBanner.value =
           if (!current) "Metadatos guardados sin conexión en caché local"
           else "Eliminado de guardados sin conexión"
@@ -883,32 +1023,56 @@ class TubeYouViewModel(
   fun toggleLike(video: YouTubeVideo) {
     val current = libraryEntries.value.firstOrNull { it.videoId == video.id }?.liked ?: false
     viewModelScope.launch {
-      firestoreRepo.upsertLibraryEntry(
-          profileId = _activeProfileId.value,
-          video = video,
-          liked = !current,
-      )
+      if (useCloud) {
+        firestoreRepo!!.upsertLibraryEntry(
+            profileId = _activeProfileId.value,
+            video = video,
+            liked = !current,
+        )
+      } else {
+        upsertLocalLibrary(video = video, liked = !current)
+      }
       if (youTubeRepo.hasOAuthToken()) {
         youTubeRepo.rateVideoWithOAuth(video.id, !current)
       }
-      _statusBanner.value = if (!current) "Te gusta guardado en tu cuenta" else "Me gusta quitado"
+      _statusBanner.value = if (!current) "Te gusta guardado en tu biblioteca" else "Me gusta quitado"
     }
   }
 
   fun toggleSubscription(channelId: String, channelTitle: String, avatarUrl: String = "") {
     val existing = subscriptions.value.any { it.channelId == channelId || it.channelTitle == channelTitle }
     viewModelScope.launch {
-      firestoreRepo.toggleSubscription(
-          channel = YouTubeChannel(
-              id = channelId.ifBlank { channelTitle },
-              title = channelTitle,
-              description = "",
-              avatarUrl = avatarUrl,
-              subscriberCountText = "",
-              videoCountText = "",
-          ),
-          subscribe = !existing,
-      )
+      val resolvedId = channelId.ifBlank { channelTitle }
+      if (useCloud) {
+        firestoreRepo!!.toggleSubscription(
+            channel = YouTubeChannel(
+                id = resolvedId,
+                title = channelTitle,
+                description = "",
+                avatarUrl = avatarUrl,
+                subscriberCountText = "",
+                videoCountText = "",
+            ),
+            subscribe = !existing,
+        )
+      } else {
+        val cur = _localSubscriptions.value.toMutableList()
+        if (existing) {
+          cur.removeAll { it.channelId == channelId || it.channelTitle == channelTitle }
+        } else {
+          cur.add(
+              0,
+              ChannelSubscription(
+                  id = resolvedId,
+                  userId = "guest",
+                  channelId = resolvedId,
+                  channelTitle = channelTitle,
+                  avatarUrl = avatarUrl,
+              ),
+          )
+        }
+        _localSubscriptions.value = cur
+      }
       _statusBanner.value =
           if (!existing) "Suscrito a $channelTitle" else "Suscripción cancelada"
     }
@@ -916,7 +1080,20 @@ class TubeYouViewModel(
 
   fun createPlaylist(title: String, description: String, initialVideo: YouTubeVideo? = null) {
     viewModelScope.launch {
-      firestoreRepo.createPlaylist(title, description, initialVideo)
+      if (useCloud) {
+        firestoreRepo!!.createPlaylist(title, description, initialVideo)
+      } else {
+        val newList =
+            UserPlaylist(
+                id = "pl_${System.currentTimeMillis()}",
+                userId = "guest",
+                title = title,
+                description = description,
+                videoIds = if (initialVideo != null) listOf(initialVideo.id) else emptyList(),
+                thumbnailUrl = initialVideo?.thumbnailUrl.orEmpty(),
+            )
+        _localPlaylists.value = listOf(newList) + _localPlaylists.value
+      }
       _statusBanner.value =
           if (initialVideo != null) "Lista '$title' creada y vídeo añadido"
           else "Lista '$title' creada"
@@ -925,7 +1102,19 @@ class TubeYouViewModel(
 
   fun addVideoToPlaylist(playlist: UserPlaylist, video: YouTubeVideo) {
     viewModelScope.launch {
-      firestoreRepo.addVideoToPlaylist(playlist, video)
+      if (useCloud) {
+        firestoreRepo!!.addVideoToPlaylist(playlist, video)
+      } else {
+        _localPlaylists.value =
+            _localPlaylists.value.map { p ->
+              if (p.id == playlist.id) {
+                val ids = (p.videoIds + video.id).distinct()
+                p.copy(videoIds = ids, thumbnailUrl = p.thumbnailUrl.ifBlank { video.thumbnailUrl })
+              } else {
+                p
+              }
+            }
+      }
       _statusBanner.value = "Añadido a '${playlist.title}'"
     }
   }
@@ -963,8 +1152,24 @@ class TubeYouViewModel(
 
   fun createViewingProfile(name: String, colorHex: String, kidsSafeMode: Boolean) {
     viewModelScope.launch {
-      val res = firestoreRepo.createViewingProfile(name, colorHex, kidsSafeMode)
-      res.onSuccess { newId ->
+      if (useCloud) {
+        val res = firestoreRepo!!.createViewingProfile(name, colorHex, kidsSafeMode)
+        res.onSuccess { newId ->
+          _activeProfileId.value = newId
+          prefsStore.setActiveProfileId(newId)
+          _statusBanner.value = "Perfil '$name' creado"
+        }
+      } else {
+        val newId = "prof_${System.currentTimeMillis()}"
+        _localViewingProfiles.value =
+            _localViewingProfiles.value +
+                ViewingProfile(
+                    id = newId,
+                    userId = "guest",
+                    name = name,
+                    avatarColorHex = colorHex,
+                    kidsSafeMode = kidsSafeMode,
+                )
         _activeProfileId.value = newId
         prefsStore.setActiveProfileId(newId)
         _statusBanner.value = "Perfil '$name' creado"
@@ -975,7 +1180,11 @@ class TubeYouViewModel(
   fun onYouTubeOAuthConnected(accessToken: String) {
     youTubeRepo.setYouTubeOAuthToken(accessToken)
     viewModelScope.launch {
-      firestoreRepo.updateYouTubeOAuthStatus(true)
+      if (useCloud) {
+        firestoreRepo!!.updateYouTubeOAuthStatus(true)
+      } else {
+        _localUserProfile.value = _localUserProfile.value?.copy(youtubeOAuthConnected = true)
+      }
       _youtubeOAuthPlaylists.value = youTubeRepo.loadMyYouTubePlaylists()
       _youtubeOAuthChannels.value = youTubeRepo.loadMyYouTubeSubscriptions()
       _statusBanner.value = "Autorización OAuth 2.0 de YouTube conectada"
@@ -1001,7 +1210,11 @@ class TubeYouViewModel(
 
   fun clearWatchHistory() {
     viewModelScope.launch {
-      firestoreRepo.clearWatchHistory()
+      if (useCloud) {
+        firestoreRepo!!.clearWatchHistory()
+      } else {
+        _localLibraryEntries.value = _localLibraryEntries.value.map { it.copy(watched = false, lastPositionSec = 0) }
+      }
       _statusBanner.value = "Historial de reproducción borrado"
     }
   }
@@ -1009,7 +1222,11 @@ class TubeYouViewModel(
   fun clearSearchHistory() {
     viewModelScope.launch {
       localSearchDao.clearSearches()
-      firestoreRepo.clearSearchHistory()
+      if (useCloud) {
+        firestoreRepo!!.clearSearchHistory()
+      } else {
+        _localSearchHistory.value = emptyList()
+      }
       _statusBanner.value = "Historial de búsqueda borrado"
     }
   }

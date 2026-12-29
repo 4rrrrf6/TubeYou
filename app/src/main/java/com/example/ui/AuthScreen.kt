@@ -1,5 +1,6 @@
 package com.example.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -29,6 +30,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -49,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
@@ -57,7 +60,11 @@ import com.example.ui.theme.AccentCrimson
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun AuthScreen(onAuthSuccess: () -> Unit) {
+fun AuthScreen(
+    onAuthSuccess: () -> Unit,
+    onContinueAsGuest: () -> Unit = {},
+    firebaseAvailable: Boolean = true,
+) {
   val context = LocalContext.current
   val scope = rememberCoroutineScope()
   val credentialManager = remember(context) { CredentialManager.create(context) }
@@ -65,14 +72,16 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
   var isLoading by remember { mutableStateOf(false) }
   var errorMsg by remember { mutableStateOf<String?>(null) }
 
-  LaunchedEffect(Unit) {
-    AuthManager.attemptAutoSignIn(
-        context = context,
-        credentialManager = credentialManager,
-        onAuthSuccess = onAuthSuccess,
-        onUnauthenticated = {},
-        scope = scope,
-    )
+  LaunchedEffect(firebaseAvailable) {
+    if (firebaseAvailable) {
+      AuthManager.attemptAutoSignIn(
+          context = context,
+          credentialManager = credentialManager,
+          onAuthSuccess = onAuthSuccess,
+          onUnauthenticated = {},
+          scope = scope,
+      )
+    }
   }
 
   Box(modifier = Modifier.fillMaxSize().background(Color(0xFF0A0D16))) {
@@ -184,40 +193,88 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
           }
         }
 
-        Button(
-            onClick = {
-              isLoading = true
-              errorMsg = null
-              AuthManager.onGoogleSignInClicked(
-                  context = context,
-                  credentialManager = credentialManager,
-                  onAuthSuccess = {
-                    isLoading = false
-                    onAuthSuccess()
-                  },
-                  onAuthError = { msg ->
-                    isLoading = false
-                    errorMsg = msg
-                  },
-                  scope = scope,
-                  onAuthCancelled = { isLoading = false },
-              )
-            },
-            enabled = !isLoading,
-            shape = CircleShape,
-            modifier =
-                Modifier.fillMaxWidth()
-                    .height(56.dp)
-                    .testTag("google_sign_in_button"),
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-          if (isLoading) {
-            LoadingIndicator(
-                modifier = Modifier.size(26.dp),
-                color = MaterialTheme.colorScheme.onPrimary,
-            )
+          if (firebaseAvailable) {
+            Button(
+                onClick = {
+                  isLoading = true
+                  errorMsg = null
+                  AuthManager.onGoogleSignInClicked(
+                      context = context,
+                      credentialManager = credentialManager,
+                      onAuthSuccess = {
+                        isLoading = false
+                        onAuthSuccess()
+                      },
+                      onAuthError = { msg ->
+                        isLoading = false
+                        errorMsg = msg
+                      },
+                      scope = scope,
+                      onAuthCancelled = { isLoading = false },
+                  )
+                },
+                enabled = !isLoading,
+                shape = CircleShape,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("google_sign_in_button"),
+            ) {
+              if (isLoading) {
+                LoadingIndicator(
+                    modifier = Modifier.size(26.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                )
+              } else {
+                Text("Continuar con Google", style = MaterialTheme.typography.titleMedium)
+              }
+            }
+
+            OutlinedButton(
+                onClick = onContinueAsGuest,
+                enabled = !isLoading,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("continue_guest_button"),
+            ) {
+              Text(
+                  "Usar sin cuenta",
+                  style = MaterialTheme.typography.titleSmall,
+                  color = Color.White,
+              )
+            }
           } else {
-            Text("Continuar con Google", style = MaterialTheme.typography.titleMedium)
+            Button(
+                onClick = onContinueAsGuest,
+                shape = CircleShape,
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .height(56.dp)
+                        .testTag("continue_guest_button"),
+            ) {
+              Text("Usar sin cuenta", style = MaterialTheme.typography.titleMedium)
+            }
           }
+
+          Text(
+              text =
+                  if (firebaseAvailable)
+                    "Sin cuenta puedes ver vídeos, Shorts y guardar ajustes localmente en tu dispositivo."
+                  else
+                    "Esta compilación no incluye Firebase. Puedes usar TubeYou en modo local.",
+              style = MaterialTheme.typography.bodySmall,
+              color = Color(0xFFB4BED4),
+              textAlign = TextAlign.Center,
+              modifier = Modifier.padding(horizontal = 8.dp),
+          )
         }
       }
     }

@@ -89,6 +89,7 @@ fun SettingsScreen(
     onClearCache: (Boolean) -> Unit,
     onShowMessage: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onSignOutOverride: (() -> Unit)? = null,
 ) {
   if (onBack != null) {
     BackHandler { onBack() }
@@ -239,7 +240,8 @@ fun SettingsScreen(
                   )
                 },
                 onSignOut = {
-                  AuthManager.signOut(credentialManager, scope)
+                  if (onSignOutOverride != null) onSignOutOverride()
+                  else AuthManager.signOut(credentialManager, scope)
                 },
             )
           }
@@ -288,7 +290,8 @@ fun SettingsScreen(
                     )
                   },
                   onSignOut = {
-                    AuthManager.signOut(credentialManager, scope)
+                    if (onSignOutOverride != null) onSignOutOverride()
+                    else AuthManager.signOut(credentialManager, scope)
                   },
               )
             }
