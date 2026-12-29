@@ -75,18 +75,25 @@ fun LibraryScreen(
     subscriptions: List<ChannelSubscription>,
     oauthPlaylists: List<YouTubePlaylistSummary>,
     oauthChannels: List<YouTubeChannel>,
+    youtubeOAuthConnected: Boolean = false,
+    youtubeLikedVideos: List<YouTubeVideo> = emptyList(),
     adaptive: DeviceAdaptiveProfile,
     onOpenSettings: () -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onSelectVideo: (YouTubeVideo) -> Unit,
     onOpenChannel: (channelId: String, channelTitle: String) -> Unit = { _, _ -> },
+    onOpenYouTubePlaylist: (YouTubePlaylistSummary) -> Unit = {},
     onCreatePlaylist: (title: String, desc: String) -> Unit,
     onConnectYouTubeOAuth: () -> Unit,
 ) {
   val tokens = LocalTubeYouTokens.current
   val activeProf = viewingProfiles.firstOrNull { it.id == activeProfileId }
   val historyItems = libraryEntries.filter { it.watched }
-  val likedItems = libraryEntries.filter { it.liked }
+  val mergedLikedVideos =
+      remember(libraryEntries, youtubeLikedVideos) {
+        (youtubeLikedVideos + libraryEntries.filter { it.liked }.map { it.toYouTubeVideo() })
+            .distinctBy { it.id }
+      }
   val watchLaterItems = libraryEntries.filter { it.watchLater }
 
   var showNewPlaylistDialog by remember { mutableStateOf(false) }
@@ -161,9 +168,45 @@ fun LibraryScreen(
       }
     }
 
-    // History Section
+    if (!youtubeOAuthConnected) {
+      item(span = { GridItemSpan(maxLineSpan) }) {
+        TubeYouCard(highlighted = true) {
+          Column(
+              modifier = Modifier.fillMaxWidth().padding(14.dp),
+              verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+                "Sincroniza tu cuenta real de YouTube (OAuth 2.0)",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Conecta los permisos oficiales de YouTube Data API v3 para cargar tus listas, suscripciones y vídeos con Me gusta reales.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Button(
+                onClick = onConnectYouTubeOAuth,
+                shape = CircleShape,
+                modifier = Modifier.testTag("library_connect_youtube_oauth_button"),
+            ) {
+              Text("Conectar YouTube")
+            }
+          }
+        }
+      }
+    }
+
+    // History Section (honest local-only disclaimer)
     item(span = { GridItemSpan(maxLineSpan) }) {
-      SectionHeader(icon = Icons.Default.History, title = "Historial (${historyItems.size})")
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        SectionHeader(icon = Icons.Default.History, title = "Historial local en TubeYou (${historyItems.size})")
+        Text(
+            "YouTube Data API v3 no ofrece acceso oficial al historial completo de reproducción de tu cuenta.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+      }
     }
     if (historyItems.isEmpty()) {
       item(span = { GridItemSpan(maxLineSpan) }) {
@@ -189,17 +232,17 @@ fun LibraryScreen(
       }
     }
 
-    // Liked Videos Section
+    // Liked Videos Section (real OAuth YouTube likes + local likes)
     item(span = { GridItemSpan(maxLineSpan) }) {
-      SectionHeader(icon = Icons.Default.ThumbUp, title = "Vídeos que me gustan (${likedItems.size})")
+      SectionHeader(icon = Icons.Default.ThumbUp, title = "Vídeos que me gustan (${mergedLikedVideos.size})")
     }
-    if (likedItems.isEmpty()) {
+    if (mergedLikedVideos.isEmpty()) {
       item(span = { GridItemSpan(maxLineSpan) }) {
         EmptyHintCard("Los vídeos y Shorts a los que des 'Me gusta' aparecerán aquí.")
       }
     } else {
-      items(likedItems.take(8), key = { "like_${it.id}" }) { entry ->
-        CompactVideoRow(video = entry.toYouTubeVideo(), onClick = { onSelectVideo(entry.toYouTubeVideo()) })
+      items(mergedLikedVideos.take(10), key = { "like_${it.id}" }) { video ->
+        CompactVideoRow(video = video, onClick = { onSelectVideo(video) })
       }
     }
 
@@ -245,10 +288,12 @@ fun LibraryScreen(
       }
     }
     items(oauthPlaylists, key = { "ytpl_${it.id}" }) { pl ->
-      TubeYouCard {
+      TubeYouCard(
+          modifier = Modifier.fillMaxWidth().clickable { onOpenYouTubePlaylist(pl) }
+      ) {
         Column(modifier = Modifier.padding(12.dp)) {
           Text(pl.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-          Text("${pl.itemCount} vídeos • YouTube OAuth", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+          Text("${pl.itemCount} vídeos • YouTube OAuth • Ver", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
       }
     }

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
@@ -13,11 +14,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -31,6 +35,8 @@ import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.SmartDisplay
 import androidx.compose.material.icons.outlined.VideoLibrary
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -41,6 +47,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +66,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -75,6 +83,10 @@ import com.example.model.DesignStyle
 import com.example.model.UiState
 import com.example.model.UserSettings
 import com.example.model.YouTubeVideo
+import com.example.player.CompactVideoRow
+import com.example.player.Media3DirectPlayerScreen
+import com.example.player.PlaybackEngine
+import com.example.player.PlaybackSource
 import com.example.player.YouTubeSmartPlayerScreen
 import com.example.ui.theme.LocalTubeYouTokens
 import com.example.ui.theme.TubeYouTheme
@@ -177,6 +189,8 @@ private fun AuthenticatedTubeYouShell(
     onExitGuestMode: () -> Unit,
 ) {
   val context = LocalContext.current
+  val scope = rememberCoroutineScope()
+  val credentialManager = remember(context) { CredentialManager.create(context) }
   val vmKey = if (isGuestMode || user == null) "local_guest" else user.uid
   val vm: TubeYouViewModel =
       viewModel(
@@ -234,6 +248,14 @@ private fun AuthenticatedTubeYouShell(
   val subscriptions by vm.subscriptions.collectAsStateWithLifecycle()
   val oauthPlaylists by vm.youtubeOAuthPlaylists.collectAsStateWithLifecycle()
   val oauthChannels by vm.youtubeOAuthChannels.collectAsStateWithLifecycle()
+  val youtubeOAuthConnected by vm.youtubeOAuthConnected.collectAsStateWithLifecycle()
+  val myYouTubeChannel by vm.myYouTubeChannel.collectAsStateWithLifecycle()
+  val youtubeLikedVideos by vm.youtubeLikedVideos.collectAsStateWithLifecycle()
+  val youtubeMyUploads by vm.youtubeMyUploads.collectAsStateWithLifecycle()
+  val selectedYouTubePlaylist by vm.selectedYouTubePlaylist.collectAsStateWithLifecycle()
+  val selectedPlaylistVideosState by vm.selectedPlaylistVideosState.collectAsStateWithLifecycle()
+  val activeDirectMedia by vm.activeDirectMedia.collectAsStateWithLifecycle()
+  val persistedYouTubeOAuthLinked by vm.persistedYouTubeOAuthLinked.collectAsStateWithLifecycle()
   val comments by vm.comments.collectAsStateWithLifecycle()
   val commentsLoading by vm.commentsLoading.collectAsStateWithLifecycle()
   val relatedVideos by vm.relatedVideos.collectAsStateWithLifecycle()
@@ -290,14 +312,14 @@ private fun AuthenticatedTubeYouShell(
       rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
         val token = AuthManager.extractOAuthTokenFromResult(context, res.data)
         if (!token.isNullOrBlank()) {
-          vm.onYouTubeOAuthConnected(token)
+          vm.onYouTubeOAuthConnected(token, silent = false)
         }
       }
 
   val startYouTubeOAuth = {
     AuthManager.authorizeYouTubeOAuth(
         context = context,
-        onAuthorized = { token -> vm.onYouTubeOAuthConnected(token) },
+        onAuthorized = { token -> vm.onYouTubeOAuthConnected(token, silent = false) },
         onNeedsResolution = { pi ->
           oauthConsentLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
         },
@@ -305,13 +327,62 @@ private fun AuthenticatedTubeYouShell(
     )
   }
 
+  val localMediaPickerLauncher =
+      rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+          val mimeType = context.contentResolver.getType(uri).orEmpty()
+          var displayName = uri.lastPathSegment.orEmpty().ifBlank { "Archivo local" }
+          runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+              if (cursor.moveToFirst()) {
+                val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (idx >= 0) {
+                  val name = cursor.getString(idx)
+                  if (!name.isNullOrBlank()) displayName = name
+                }
+              }
+            }
+          }
+          vm.openDirectMedia(
+              PlaybackSource.DirectMedia(
+                  uri = uri.toString(),
+                  title = displayName,
+                  mimeType = mimeType,
+                  isAudioOnly = mimeType.startsWith("audio/", ignoreCase = true),
+                  artist = "Archivo del dispositivo",
+              )
+          )
+        }
+      }
+
+  LaunchedEffect(persistedYouTubeOAuthLinked, isGuestMode) {
+    if (persistedYouTubeOAuthLinked && !isGuestMode && !youtubeOAuthConnected) {
+      AuthManager.authorizeYouTubeOAuth(
+          context = context,
+          onAuthorized = { token -> vm.onYouTubeOAuthConnected(token, silent = true) },
+          onNeedsResolution = {},
+          onError = {},
+      )
+    }
+  }
+
   TubeYouTheme(settings = settings) {
     val tokens = LocalTubeYouTokens.current
     TubeYouBackdrop(modifier = Modifier.fillMaxSize()) {
+      val directMedia = activeDirectMedia
       val activeVideo = playerState.currentVideo
       val showFullPlayer = activeVideo != null && (!playerState.isMinimized || isInPictureInPicture)
 
-      if (showFullPlayer) {
+      if (directMedia != null) {
+        BackHandler { vm.closeDirectMedia() }
+        Media3DirectPlayerScreen(
+            source = directMedia,
+            initialVolumePercent = settings.audioVolumePercent,
+            onVolumePercentChanged = { vol -> vm.updateSettings { it.copy(audioVolumePercent = vol) } },
+            onPlaybackStateChanged = { playing -> vm.playbackCoordinator.updatePlaybackStatus(playing) },
+            onClose = { vm.closeDirectMedia() },
+        )
+      } else if (showFullPlayer) {
         BackHandler { vm.minimizePlayer() }
         val homeFeedVideos = (feedState as? UiState.Success)?.data.orEmpty()
         val recs = relatedVideos.ifEmpty { homeFeedVideos }
@@ -465,7 +536,14 @@ private fun AuthenticatedTubeYouShell(
                         onClearCache = { includeOff -> vm.clearRoomCache(includeOff) },
                         onShowMessage = { msg -> vm.postBanner(msg) },
                         onBack = { showSettingsScreen = false },
-                        onSignOutOverride = if (isGuestMode) onExitGuestMode else null,
+                        onSignOutOverride = {
+                          vm.disconnectYouTubeOAuth()
+                          if (isGuestMode) {
+                            onExitGuestMode()
+                          } else {
+                            AuthManager.signOut(credentialManager, scope)
+                          }
+                        },
                     )
                   }
                   activeChannel != null -> {
@@ -600,11 +678,14 @@ private fun AuthenticatedTubeYouShell(
                             subscriptions = subscriptions,
                             oauthPlaylists = oauthPlaylists,
                             oauthChannels = oauthChannels,
+                            youtubeOAuthConnected = youtubeOAuthConnected,
+                            youtubeLikedVideos = youtubeLikedVideos,
                             adaptive = adaptive,
                             onOpenSettings = { showSettingsScreen = true },
                             onOpenProfileSwitcher = { showProfileSwitcher = true },
                             onSelectVideo = { vm.openVideo(it) },
                             onOpenChannel = { chId, chTitle -> vm.openChannel(chId, chTitle) },
+                            onOpenYouTubePlaylist = { pl -> vm.openYouTubePlaylist(pl) },
                             onCreatePlaylist = { t, d -> vm.createPlaylist(t, d) },
                             onConnectYouTubeOAuth = startYouTubeOAuth,
                         )
@@ -618,8 +699,17 @@ private fun AuthenticatedTubeYouShell(
                             playlists = playlists,
                             subscriptions = subscriptions,
                             isGoogleYouTubeLinked = isGoogleYouTubeLinked,
+                            youtubeOAuthConnected = youtubeOAuthConnected,
+                            myYouTubeChannel = myYouTubeChannel,
+                            youtubeLikedVideos = youtubeLikedVideos,
+                            youtubeMyUploads = youtubeMyUploads,
+                            oauthPlaylistsCount = oauthPlaylists.size,
+                            oauthChannelsCount = oauthChannels.size,
                             adaptive = adaptive,
                             onOpenGoogleYouTubeLink = { showGoogleYouTubeLinkDialog = true },
+                            onConnectYouTubeOAuth = startYouTubeOAuth,
+                            onRefreshYouTubeOAuth = { vm.refreshMyYouTubeAccount(showBanner = true) },
+                            onDisconnectYouTubeOAuth = { vm.disconnectYouTubeOAuth() },
                             onOpenProfileSwitcher = { showProfileSwitcher = true },
                             onOpenSettings = { showSettingsScreen = true },
                             onOpenTubeYouMod = { showModScreen = true },
@@ -627,6 +717,14 @@ private fun AuthenticatedTubeYouShell(
                             onSelectVideo = { vm.openVideo(it) },
                             onOpenChannel = { chId, chTitle -> vm.openChannel(chId, chTitle) },
                             onShowMessage = { msg -> vm.postBanner(msg) },
+                            onSignOutOverride = {
+                              vm.disconnectYouTubeOAuth()
+                              if (isGuestMode) {
+                                onExitGuestMode()
+                              } else {
+                                AuthManager.signOut(credentialManager, scope)
+                              }
+                            },
                         )
                       }
                     }
@@ -699,6 +797,7 @@ private fun AuthenticatedTubeYouShell(
             onCreatePlaylist = { title, desc -> vm.createPlaylist(title, desc) },
             onOpenProfileSwitcher = { showProfileSwitcher = true },
             onOpenUrlOrVideoId = { link -> vm.openYouTubeLinkOrId(link) },
+            onPickLocalMedia = { localMediaPickerLauncher.launch(arrayOf("video/*", "audio/*")) },
             onOpenTubeYouMod = { showModScreen = true },
         )
       }
@@ -747,7 +846,7 @@ private fun AuthenticatedTubeYouShell(
             video = targetVideo,
             playlists = playlists,
             oauthPlaylists = oauthPlaylists,
-            isYouTubeOAuthConnected = userProfile?.youtubeOAuthConnected == true,
+            isYouTubeOAuthConnected = youtubeOAuthConnected || userProfile?.youtubeOAuthConnected == true,
             isWatchLater = isWatchLater,
             onToggleWatchLater = { vm.toggleWatchLater(targetVideo) },
             onSelectPlaylist = { pl -> vm.addVideoToPlaylist(pl, targetVideo) },
@@ -755,6 +854,56 @@ private fun AuthenticatedTubeYouShell(
             onConnectYouTubeOAuth = startYouTubeOAuth,
             onCreatePlaylist = { title, desc -> vm.createPlaylist(title, desc, targetVideo) },
             onDismiss = { playlistTargetVideo = null },
+        )
+      }
+
+      selectedYouTubePlaylist?.let { ytPlaylist ->
+        AlertDialog(
+            onDismissRequest = { vm.closeYouTubePlaylist() },
+            title = { Text(ytPlaylist.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            text = {
+              when (val st = selectedPlaylistVideosState) {
+                is UiState.Loading -> {
+                  Box(
+                      modifier = Modifier.fillMaxWidth().height(120.dp),
+                      contentAlignment = Alignment.Center,
+                  ) {
+                    CircularProgressIndicator()
+                  }
+                }
+                is UiState.Error -> {
+                  Text(st.message, style = MaterialTheme.typography.bodySmall)
+                }
+                is UiState.Success -> {
+                  if (st.data.isEmpty()) {
+                    Text(
+                        "Esta lista no tiene vídeos accesibles o está vacía.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                  } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxWidth().height(340.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                      items(st.data, key = { "ytpl_item_${it.id}" }) { vid ->
+                        CompactVideoRow(
+                            video = vid,
+                            onClick = {
+                              vm.closeYouTubePlaylist()
+                              vm.openVideo(vid)
+                            },
+                        )
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            confirmButton = {
+              TextButton(onClick = { vm.closeYouTubePlaylist() }) {
+                Text("Cerrar")
+              }
+            },
         )
       }
     }

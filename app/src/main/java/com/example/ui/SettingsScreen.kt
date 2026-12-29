@@ -61,6 +61,7 @@ import coil.compose.AsyncImage
 import com.example.adaptive.DeviceAdaptiveProfile
 import com.example.data.firebase.AuthManager
 import com.example.model.AudioQualityMode
+import com.example.model.DesignStyle
 import com.example.model.ThemeMode
 import com.example.model.UserProfile
 import com.example.model.UserSettings
@@ -331,6 +332,24 @@ private fun StandardCategoryContent(
             )
           }
         }
+        Text("Estilo de diseño", style = MaterialTheme.typography.labelLarge)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+          items(DesignStyle.entries) { style ->
+            FilterChip(
+                selected = settings.resolvedDesignStyle == style,
+                onClick = { onUpdateSettings { it.copy(designStyle = style.name) } },
+                label = { Text(style.label) },
+                modifier = Modifier.testTag("settings_style_${style.name.lowercase()}"),
+            )
+          }
+        }
+        ModSwitchRow(
+            "Colores dinámicos del sistema",
+            "Aplica el acento de tu fondo de pantalla en Android 12+ en todos los estilos",
+            settings.dynamicColors,
+        ) { enabled ->
+          onUpdateSettings { it.copy(dynamicColors = enabled) }
+        }
         Text("Ubicación / Región del catálogo", style = MaterialTheme.typography.labelLarge)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           items(listOf("ES", "US", "MX", "AR", "CO", "GB", "JP")) { region ->
@@ -433,6 +452,12 @@ private fun StandardCategoryContent(
             Text(userProfile?.displayName?.ifBlank { "Usuario Google" } ?: "Usuario Google", style = MaterialTheme.typography.titleSmall)
             Text(userProfile?.email.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
           }
+        }
+        OutlinedButton(
+            onClick = onConnectYouTubeOAuth,
+            modifier = Modifier.fillMaxWidth().testTag("settings_youtube_oauth_button"),
+        ) {
+          Text("Autorizar / sincronizar YouTube (OAuth 2.0)")
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
           OutlinedButton(onClick = onOpenProfileSwitcher) { Text("Perfiles") }

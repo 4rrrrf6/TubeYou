@@ -6,6 +6,7 @@ import com.example.data.local.CachedVideoEntity
 import com.example.model.ChannelSubscription
 import com.example.model.FeedCategory
 import com.example.model.LibraryEntry
+import com.example.model.MyYouTubeChannelInfo
 import com.example.model.SearchFilterType
 import com.example.model.SearchHistoryEntry
 import com.example.model.ThumbnailQuality
@@ -24,6 +25,7 @@ import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class SearchBundle(
@@ -58,10 +60,15 @@ class YouTubeRepository(
   private val rssFallback = YouTubeRssFallback(okHttpClient)
   private val publicCatalog = YouTubePublicCatalog(okHttpClient)
 
+  @Volatile
   private var oAuthAccessToken: String? = null
+  private val subscriptionIdByChannelId = ConcurrentHashMap<String, String>()
 
   fun setYouTubeOAuthToken(token: String?) {
-    oAuthAccessToken = token
+    oAuthAccessToken = token?.takeIf { it.isNotBlank() }
+    if (oAuthAccessToken == null) {
+      subscriptionIdByChannelId.clear()
+    }
   }
 
   fun hasConfiguredApiKey(): Boolean {
@@ -355,11 +362,40 @@ class YouTubeRepository(
     }
   }
 
+  suspend fun loadMyYouTubeChannel(): MyYouTubeChannelInfo? {
+    val bearer = authHeader() ?: return null
+    return try {
+      val item = api.getMyChannels(bearerAuth = bearer).items.firstOrNull() ?: return null
+      val sn = item.snippet
+      val stats = item.statistics
+      val related = item.contentDetails?.relatedPlaylists
+      MyYouTubeChannelInfo(
+          id = item.id,
+          title = sn?.title.orEmpty(),
+          description = sn?.description.orEmpty(),
+          avatarUrl = sn?.thumbnails?.high?.url
+              ?: sn?.thumbnails?.medium?.url
+              ?: sn?.thumbnails?.default?.url.orEmpty(),
+          subscriberCountText = stats?.subscriberCount?.let { "$it suscriptores" }.orEmpty(),
+          videoCountText = stats?.videoCount?.let { "$it vídeos" }.orEmpty(),
+          uploadsPlaylistId = related?.uploads.orEmpty(),
+          likesPlaylistId = related?.likes.orEmpty(),
+      )
+    } catch (_: Exception) {
+      null
+    }
+  }
+
   suspend fun loadMyYouTubeSubscriptions(): List<YouTubeChannel> {
     val bearer = authHeader() ?: return emptyList()
     return try {
-      api.getMySubscriptions(bearerAuth = bearer).items.mapNotNull { sub ->
+      val items = api.getMySubscriptions(bearerAuth = bearer).items
+      subscriptionIdByChannelId.clear()
+      items.mapNotNull { sub ->
         val chId = sub.snippet?.resourceId?.channelId ?: return@mapNotNull null
+        if (sub.id.isNotBlank()) {
+          subscriptionIdByChannelId[chId] = sub.id
+        }
         YouTubeChannel(
             id = chId,
             title = sub.snippet.title.orEmpty(),
@@ -372,6 +408,137 @@ class YouTubeRepository(
       }
     } catch (_: Exception) {
       emptyList()
+    }
+  }
+
+  suspend fun loadPlaylistVideos(
+      playlistId: String,
+      thumbnailQuality: ThumbnailQuality = ThumbnailQuality.HIGH,
+  ): Result<List<YouTubeVideo>> {
+    if (playlistId.isBlank()) return Result.success(emptyList())
+    val bearer = authHeader()
+    val apiKey = usableApiKey()
+    if (bearer == null && apiKey == null) {
+      return Result.failure(IllegalStateException("Se requiere autorización OAuth 2.0 o clave de API para leer la lista."))
+    }
+    return try {
+      val items =
+          api.getPlaylistItems(
+                  playlistId = playlistId,
+                  apiKey = apiKey,
+                  bearerAuth = bearer,
+              )
+              .items
+      val ids =
+          items.mapNotNull { item ->
+            item.contentDetails?.videoId ?: item.snippet?.resourceId?.videoId
+          }.distinct()
+      if (ids.isEmpty()) return Result.success(emptyList())
+
+      val detailedById =
+          runCatching {
+            api.getVideos(
+                    id = ids.take(50).joinToString(","),
+                    apiKey = apiKey,
+                    bearerAuth = bearer,
+                )
+                .items
+                .associateBy { it.id }
+          }.getOrDefault(emptyMap())
+
+      val videos =
+          items.mapNotNull { item ->
+            val vid = item.contentDetails?.videoId ?: item.snippet?.resourceId?.videoId ?: return@mapNotNull null
+            val detailed = detailedById[vid]
+            if (detailed != null) {
+              detailed.toDomain(thumbnailQuality, "PLAYLIST")
+            } else {
+              val sn = item.snippet ?: return@mapNotNull null
+              val title = sn.title.orEmpty()
+              if (title == "Deleted video" || title == "Private video") return@mapNotNull null
+              val fallbackThumb =
+                  sn.thumbnails?.maxres?.url
+                      ?: sn.thumbnails?.high?.url
+                      ?: sn.thumbnails?.medium?.url
+                      ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+              YouTubeVideo(
+                  id = vid,
+                  title = title,
+                  description = sn.description.orEmpty(),
+                  channelId = sn.videoOwnerChannelId ?: sn.channelId.orEmpty(),
+                  channelTitle = sn.videoOwnerChannelTitle ?: sn.channelTitle.orEmpty(),
+                  channelAvatarUrl = "",
+                  thumbnailUrl = pickThumbnailUrl(vid, fallbackThumb, thumbnailQuality),
+                  publishedAtText = (item.contentDetails?.videoPublishedAt ?: sn.publishedAt)?.take(10).orEmpty(),
+                  viewCountText = "",
+                  likeCountText = "",
+                  durationText = "",
+                  durationSeconds = 0,
+                  categoryLabel = "PLAYLIST",
+              )
+            }
+          }
+      Result.success(videos)
+    } catch (e: Exception) {
+      Result.failure(e)
+    }
+  }
+
+  suspend fun loadMyLikedVideos(
+      thumbnailQuality: ThumbnailQuality = ThumbnailQuality.HIGH,
+  ): List<YouTubeVideo> {
+    val bearer = authHeader() ?: return emptyList()
+    return try {
+      api.getVideos(
+              myRating = "like",
+              maxResults = 30,
+              bearerAuth = bearer,
+          )
+          .items
+          .map { it.toDomain(thumbnailQuality, "LIKED") }
+    } catch (_: Exception) {
+      emptyList()
+    }
+  }
+
+  suspend fun subscribeWithOAuth(channelId: String): Boolean {
+    val bearer = authHeader() ?: return false
+    if (!channelId.startsWith("UC")) return false
+    return try {
+      val created =
+          api.insertSubscription(
+              body =
+                  YtSubscriptionInsertRequest(
+                      snippet =
+                          YtSubscriptionInsertSnippet(
+                              resourceId = YtResourceId(kind = "youtube#channel", channelId = channelId)
+                          )
+                  ),
+              bearerAuth = bearer,
+          )
+      if (created.id.isNotBlank()) {
+        subscriptionIdByChannelId[channelId] = created.id
+      }
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  suspend fun unsubscribeWithOAuth(channelId: String): Boolean {
+    val bearer = authHeader() ?: return false
+    var subId = subscriptionIdByChannelId[channelId]
+    if (subId.isNullOrBlank()) {
+      loadMyYouTubeSubscriptions()
+      subId = subscriptionIdByChannelId[channelId]
+    }
+    if (subId.isNullOrBlank()) return false
+    return try {
+      api.deleteSubscription(subscriptionId = subId, bearerAuth = bearer)
+      subscriptionIdByChannelId.remove(channelId)
+      true
+    } catch (_: Exception) {
+      false
     }
   }
 

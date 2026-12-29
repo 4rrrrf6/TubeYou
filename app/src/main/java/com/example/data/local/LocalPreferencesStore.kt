@@ -36,6 +36,7 @@ class LocalPreferencesStore(private val context: Context) {
     val HOME_COLS = intPreferencesKey("home_cols")
     val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
     val GUEST_MODE = booleanPreferencesKey("guest_mode")
+    val YOUTUBE_OAUTH_LINKED = booleanPreferencesKey("youtube_oauth_linked")
   }
 
   val cachedSettings: Flow<UserSettings> =
@@ -65,6 +66,9 @@ class LocalPreferencesStore(private val context: Context) {
   val guestMode: Flow<Boolean> =
       context.tubeYouDataStore.data.map { prefs -> prefs[Keys.GUEST_MODE] ?: false }
 
+  val youtubeOAuthLinked: Flow<Boolean> =
+      context.tubeYouDataStore.data.map { prefs -> prefs[Keys.YOUTUBE_OAUTH_LINKED] ?: false }
+
   suspend fun saveSettingsSnapshot(settings: UserSettings) {
     context.tubeYouDataStore.edit { prefs ->
       prefs[Keys.DESIGN_STYLE] = settings.designStyle
@@ -91,5 +95,9 @@ class LocalPreferencesStore(private val context: Context) {
 
   suspend fun setGuestMode(enabled: Boolean) {
     context.tubeYouDataStore.edit { prefs -> prefs[Keys.GUEST_MODE] = enabled }
+  }
+
+  suspend fun setYouTubeOAuthLinked(linked: Boolean) {
+    context.tubeYouDataStore.edit { prefs -> prefs[Keys.YOUTUBE_OAUTH_LINKED] = linked }
   }
 }

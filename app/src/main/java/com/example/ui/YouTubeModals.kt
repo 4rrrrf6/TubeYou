@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -294,6 +295,7 @@ fun CreateActionSheet(
     onCreatePlaylist: (title: String, description: String) -> Unit,
     onOpenProfileSwitcher: () -> Unit,
     onOpenUrlOrVideoId: (String) -> Unit,
+    onPickLocalMedia: () -> Unit = {},
     onOpenTubeYouMod: () -> Unit,
 ) {
   var showNewPlaylist by remember { mutableStateOf(false) }
@@ -305,6 +307,15 @@ fun CreateActionSheet(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
       Text("Crear y acceder", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+      CreateSheetRow(
+          icon = Icons.Default.VideoFile,
+          title = "Reproducir vídeo o audio local",
+          subtitle = "Abre un archivo multimedia de tu dispositivo con Media3 / ExoPlayer",
+          onClick = {
+            onDismiss()
+            onPickLocalMedia()
+          },
+      )
       CreateSheetRow(
           icon = Icons.AutoMirrored.Filled.PlaylistAdd,
           title = "Crear lista de reproducción",

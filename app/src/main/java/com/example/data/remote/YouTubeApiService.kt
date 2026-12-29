@@ -111,6 +111,18 @@ data class YtChannelItem(
     val id: String = "",
     val snippet: YtSnippet? = null,
     val statistics: YtStatistics? = null,
+    val contentDetails: YtChannelContentDetails? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class YtChannelContentDetails(
+    val relatedPlaylists: YtRelatedPlaylists? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class YtRelatedPlaylists(
+    val likes: String? = null,
+    val uploads: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -184,6 +196,48 @@ data class YtPlaylistItemInsertRequest(
 @JsonClass(generateAdapter = true)
 data class YtPlaylistItemInsertSnippet(
     val playlistId: String,
+    val resourceId: YtResourceId,
+)
+
+@JsonClass(generateAdapter = true)
+data class YtPlaylistItemsResponse(
+    val nextPageToken: String? = null,
+    val items: List<YtPlaylistContentItem> = emptyList(),
+)
+
+@JsonClass(generateAdapter = true)
+data class YtPlaylistContentItem(
+    val id: String = "",
+    val snippet: YtPlaylistContentSnippet? = null,
+    val contentDetails: YtPlaylistItemContentDetails? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class YtPlaylistContentSnippet(
+    val publishedAt: String? = null,
+    val channelId: String? = null,
+    val title: String? = null,
+    val description: String? = null,
+    val channelTitle: String? = null,
+    val videoOwnerChannelId: String? = null,
+    val videoOwnerChannelTitle: String? = null,
+    val thumbnails: YtThumbnails? = null,
+    val resourceId: YtResourceId? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class YtPlaylistItemContentDetails(
+    val videoId: String? = null,
+    val videoPublishedAt: String? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class YtSubscriptionInsertRequest(
+    val snippet: YtSubscriptionInsertSnippet,
+)
+
+@JsonClass(generateAdapter = true)
+data class YtSubscriptionInsertSnippet(
     val resourceId: YtResourceId,
 )
 
@@ -264,6 +318,29 @@ interface YouTubeApiService {
       @Query("rating") rating: String,
       @Header("Authorization") bearerAuth: String,
   )
+
+  @GET("channels")
+  suspend fun getMyChannels(
+      @Query("part") part: String = "snippet,statistics,contentDetails",
+      @Query("mine") mine: Boolean = true,
+      @Header("Authorization") bearerAuth: String,
+  ): YtChannelListResponse
+
+  @GET("playlistItems")
+  suspend fun getPlaylistItems(
+      @Query("part") part: String = "snippet,contentDetails",
+      @Query("playlistId") playlistId: String,
+      @Query("maxResults") maxResults: Int = 30,
+      @Query("key") apiKey: String? = null,
+      @Header("Authorization") bearerAuth: String? = null,
+  ): YtPlaylistItemsResponse
+
+  @POST("subscriptions")
+  suspend fun insertSubscription(
+      @Query("part") part: String = "snippet",
+      @Body body: YtSubscriptionInsertRequest,
+      @Header("Authorization") bearerAuth: String,
+  ): YtSubscriptionItem
 
   @DELETE("subscriptions")
   suspend fun deleteSubscription(

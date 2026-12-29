@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.ThumbUp
@@ -58,6 +59,7 @@ import com.example.adaptive.DeviceAdaptiveProfile
 import com.example.data.firebase.AuthManager
 import com.example.model.ChannelSubscription
 import com.example.model.LibraryEntry
+import com.example.model.MyYouTubeChannelInfo
 import com.example.model.UserPlaylist
 import com.example.model.UserProfile
 import com.example.model.ViewingProfile
@@ -73,8 +75,17 @@ fun ProfileScreen(
     playlists: List<UserPlaylist>,
     subscriptions: List<ChannelSubscription>,
     isGoogleYouTubeLinked: Boolean,
+    youtubeOAuthConnected: Boolean = false,
+    myYouTubeChannel: MyYouTubeChannelInfo? = null,
+    youtubeLikedVideos: List<YouTubeVideo> = emptyList(),
+    youtubeMyUploads: List<YouTubeVideo> = emptyList(),
+    oauthPlaylistsCount: Int = 0,
+    oauthChannelsCount: Int = 0,
     adaptive: DeviceAdaptiveProfile,
     onOpenGoogleYouTubeLink: () -> Unit,
+    onConnectYouTubeOAuth: () -> Unit = {},
+    onRefreshYouTubeOAuth: () -> Unit = {},
+    onDisconnectYouTubeOAuth: () -> Unit = {},
     onOpenProfileSwitcher: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenTubeYouMod: () -> Unit,
@@ -82,6 +93,7 @@ fun ProfileScreen(
     onSelectVideo: (YouTubeVideo) -> Unit,
     onOpenChannel: (channelId: String, channelTitle: String) -> Unit,
     onShowMessage: (String) -> Unit,
+    onSignOutOverride: (() -> Unit)? = null,
 ) {
   val tokens = LocalTubeYouTokens.current
   val context = LocalContext.current
@@ -89,7 +101,11 @@ fun ProfileScreen(
   val credentialManager = remember(context) { CredentialManager.create(context) }
   val activeProf = viewingProfiles.firstOrNull { it.id == activeProfileId }
   val historyItems = libraryEntries.filter { it.watched }
-  val likedItems = libraryEntries.filter { it.liked }
+  val mergedLikes =
+      remember(libraryEntries, youtubeLikedVideos) {
+        (youtubeLikedVideos + libraryEntries.filter { it.liked }.map { it.toYouTubeVideo() })
+            .distinctBy { it.id }
+      }
   val watchLaterItems = libraryEntries.filter { it.watchLater }
 
   LazyColumn(
@@ -169,6 +185,112 @@ fun ProfileScreen(
       }
     }
 
+    // Official YouTube Data API v3 OAuth 2.0 Card (distinct from Google Sign-In)
+    item {
+      TubeYouCard(highlighted = !youtubeOAuthConnected) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
+          ) {
+            if (!myYouTubeChannel?.avatarUrl.isNullOrBlank()) {
+              AsyncImage(
+                  model = myYouTubeChannel.avatarUrl,
+                  contentDescription = myYouTubeChannel.title,
+                  contentScale = ContentScale.Crop,
+                  modifier = Modifier.size(48.dp).clip(CircleShape),
+              )
+            } else {
+              Surface(
+                  color =
+                      if (youtubeOAuthConnected) MaterialTheme.colorScheme.tertiaryContainer
+                      else MaterialTheme.colorScheme.primaryContainer,
+                  shape = CircleShape,
+                  modifier = Modifier.size(48.dp),
+              ) {
+                Box(contentAlignment = Alignment.Center) {
+                  Icon(
+                      if (youtubeOAuthConnected) Icons.Default.CheckCircle else Icons.Default.Link,
+                      contentDescription = null,
+                      tint =
+                          if (youtubeOAuthConnected) MaterialTheme.colorScheme.onTertiaryContainer
+                          else MaterialTheme.colorScheme.onPrimaryContainer,
+                  )
+                }
+              }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                  text =
+                      if (youtubeOAuthConnected)
+                        myYouTubeChannel?.title?.ifBlank { "Cuenta de YouTube conectada" }
+                            ?: "Cuenta de YouTube conectada"
+                      else "Autorizar YouTube (OAuth 2.0)",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+              )
+              if (youtubeOAuthConnected && myYouTubeChannel != null) {
+                Text(
+                    text = "ID: ${myYouTubeChannel.id}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                val statsLine =
+                    listOf(myYouTubeChannel.subscriberCountText, myYouTubeChannel.videoCountText)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" • ")
+                if (statsLine.isNotBlank()) {
+                  Text(statsLine, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                if (myYouTubeChannel.description.isNotBlank()) {
+                  Text(
+                      myYouTubeChannel.description,
+                      style = MaterialTheme.typography.bodySmall,
+                      color = MaterialTheme.colorScheme.onSurfaceVariant,
+                      maxLines = 2,
+                      overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              } else {
+                Text(
+                    "Iniciar sesión con Google solo identifica tu perfil. Autoriza OAuth 2.0 para leer tu canal real, listas, suscripciones, subidas y Me gusta vía YouTube Data API v3.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+              }
+            }
+          }
+          Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!youtubeOAuthConnected) {
+              Button(
+                  onClick = onConnectYouTubeOAuth,
+                  shape = CircleShape,
+                  modifier = Modifier.testTag("profile_connect_youtube_oauth_button"),
+              ) {
+                Text("Conectar YouTube")
+              }
+            } else {
+              FilledTonalButton(
+                  onClick = onRefreshYouTubeOAuth,
+                  shape = CircleShape,
+                  modifier = Modifier.testTag("profile_refresh_youtube_oauth_button"),
+              ) {
+                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Sincronizar")
+              }
+              OutlinedButton(
+                  onClick = onDisconnectYouTubeOAuth,
+                  shape = CircleShape,
+              ) {
+                Text("Desconectar")
+              }
+            }
+          }
+        }
+      }
+    }
+
     // Google -> YouTube WebView Session Linker (solves bot check inside embedded videos)
     item {
       TubeYouCard(highlighted = !isGoogleYouTubeLinked) {
@@ -234,7 +356,7 @@ fun ProfileScreen(
         ProfileStatPill(
             icon = Icons.Default.ThumbUp,
             label = "Me gusta",
-            count = likedItems.size,
+            count = mergedLikes.size,
             onClick = onOpenLibrary,
             modifier = Modifier.weight(1f),
         )
@@ -248,7 +370,7 @@ fun ProfileScreen(
         ProfileStatPill(
             icon = Icons.Default.Subscriptions,
             label = "Canales",
-            count = subscriptions.size,
+            count = subscriptions.size + oauthChannelsCount,
             onClick = onOpenLibrary,
             modifier = Modifier.weight(1f),
         )
@@ -303,14 +425,41 @@ fun ProfileScreen(
       }
     }
 
-    // Recent likes / watch history strip
-    if (likedItems.isNotEmpty()) {
+    // Real YouTube channel uploads when available via OAuth 2.0
+    if (youtubeMyUploads.isNotEmpty()) {
       item {
-        Text("Vídeos que te gustaron (${likedItems.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text("Tus vídeos en YouTube (${youtubeMyUploads.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-          items(likedItems.take(8), key = { "prof_like_${it.id}" }) { entry ->
-            val vid = entry.toYouTubeVideo()
+          items(youtubeMyUploads.take(10), key = { "prof_upload_${it.id}" }) { vid ->
+            TubeYouCard(
+                modifier = Modifier.width(180.dp).clickable { onSelectVideo(vid) }
+            ) {
+              Column {
+                AsyncImage(
+                    model = vid.thumbnailUrl,
+                    contentDescription = vid.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxWidth().height(100.dp).clip(RoundedCornerShape(topStart = tokens.cardCornerRadius, topEnd = tokens.cardCornerRadius)),
+                )
+                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                  Text(vid.title, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                  Text(vid.publishedAtText.ifBlank { "Tu canal" }, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // Recent likes strip (real YouTube OAuth likes + local likes)
+    if (mergedLikes.isNotEmpty()) {
+      item {
+        Text("Vídeos que te gustaron (${mergedLikes.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+          items(mergedLikes.take(10), key = { "prof_like_${it.id}" }) { vid ->
             TubeYouCard(
                 modifier = Modifier.width(180.dp).clickable { onSelectVideo(vid) }
             ) {
@@ -378,7 +527,7 @@ fun ProfileScreen(
           Column(modifier = Modifier.weight(1f)) {
             Text("Ajustes de la aplicación", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                "Región, idioma, notificaciones, privacidad y caché (${playlists.size} listas)",
+                "Región, idioma, notificaciones, privacidad y caché (${playlists.size + oauthPlaylistsCount} listas)",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -390,7 +539,10 @@ fun ProfileScreen(
 
     item {
       OutlinedButton(
-          onClick = { AuthManager.signOut(credentialManager, scope) },
+          onClick = {
+            if (onSignOutOverride != null) onSignOutOverride()
+            else AuthManager.signOut(credentialManager, scope)
+          },
           shape = CircleShape,
           modifier = Modifier.fillMaxWidth().testTag("sign_out_button"),
       ) {

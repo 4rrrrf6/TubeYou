@@ -48,6 +48,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cast
@@ -209,6 +211,8 @@ fun YouTubeSmartPlayerScreen(
   var qualityMenuOpen by remember { mutableStateOf(false) }
   var audioMenuOpen by remember { mutableStateOf(false) }
   var focusVolumeScale by remember { mutableFloatStateOf(1.0f) }
+  var isMuted by remember(video.id) { mutableStateOf(false) }
+  var autoMutedByWebView by remember(video.id) { mutableStateOf(false) }
   var nativeFallbackMode by remember(video.id) { mutableStateOf(false) }
   var isBuffering by remember(video.id) { mutableStateOf(true) }
   var hasStartedPlaying by remember(video.id, sessionRefreshNonce) { mutableStateOf(false) }
@@ -281,8 +285,12 @@ fun YouTubeSmartPlayerScreen(
   LaunchedEffect(playerState.captionsEnabled, webViewRef) {
     safeEvaluateJs(webViewRef, "setTubeYouCaptions(${playerState.captionsEnabled});")
   }
-  LaunchedEffect(effectiveVolume, webViewRef) {
-    safeEvaluateJs(webViewRef, "setTubeYouVolume($effectiveVolume);")
+  LaunchedEffect(effectiveVolume, isMuted, webViewRef) {
+    if (isMuted) {
+      safeEvaluateJs(webViewRef, "if(window.muteTubeYou) muteTubeYou();")
+    } else {
+      safeEvaluateJs(webViewRef, "if(window.unmuteTubeYou) unmuteTubeYou($effectiveVolume); else setTubeYouVolume($effectiveVolume);")
+    }
   }
   LaunchedEffect(targetYtQuality, webViewRef) {
     if (targetYtQuality != "default") {
@@ -340,6 +348,7 @@ fun YouTubeSmartPlayerScreen(
                   isShort = curVertical,
                   requestWebPlaybackNonce = requestWebPlaybackNonce,
                   isGoogleYouTubeLinked = latestIsGoogleYouTubeLinked.value,
+                  pauseOnLifecyclePause = !curPlayer.isInPipMode,
                   modifier = videoBoxModifier,
                   onWebViewReady = { webViewRef = it },
                   onProgress = { pos, dur, playing ->
@@ -355,6 +364,13 @@ fun YouTubeSmartPlayerScreen(
                     latestOnUpdatePlayerState.value { it.copy(availableQualities = list) }
                   },
                   onBufferingChanged = { buf -> isBuffering = buf },
+                  onMutedChanged = { muted ->
+                    if (muted && !isMuted) {
+                      autoMutedByWebView = true
+                    } else if (!muted) {
+                      autoMutedByWebView = false
+                    }
+                  },
                   onNativeFallbackChanged = { fallback ->
                     nativeFallbackMode = fallback
                     if (fallback) isBuffering = false
@@ -415,8 +431,17 @@ fun YouTubeSmartPlayerScreen(
                                     isBuffering = true
                                     botCheckDetected = false
                                     embedErrorDetected = false
-                                    safeEvaluateJs(webViewRef, "playTubeYou();")
+                                    if (!isMuted) {
+                                      autoMutedByWebView = false
+                                      safeEvaluateJs(webViewRef, "if(window.unmuteTubeYou) unmuteTubeYou(${latestEffectiveVolume.value}); playTubeYou();")
+                                    } else {
+                                      safeEvaluateJs(webViewRef, "playTubeYou();")
+                                    }
                                     latestOnUpdatePlayerState.value { it.copy(isPlaying = true) }
+                                    showControls = true
+                                  } else if (autoMutedByWebView && !isMuted) {
+                                    autoMutedByWebView = false
+                                    safeEvaluateJs(webViewRef, "if(window.unmuteTubeYou) unmuteTubeYou(${latestEffectiveVolume.value});")
                                     showControls = true
                                   } else {
                                     showControls = !showControls
@@ -434,6 +459,30 @@ fun YouTubeSmartPlayerScreen(
                             )
                           }
               )
+            }
+
+            if (autoMutedByWebView && !isMuted && hasStartedPlaying && !curPlayer.isInPipMode) {
+              Surface(
+                  onClick = {
+                    autoMutedByWebView = false
+                    safeEvaluateJs(webViewRef, "if(window.unmuteTubeYou) unmuteTubeYou(${latestEffectiveVolume.value});")
+                  },
+                  color = tokens.accent.copy(alpha = 0.94f),
+                  shape = CircleShape,
+                  modifier =
+                      Modifier.align(Alignment.TopEnd)
+                          .padding(top = 56.dp, end = 12.dp)
+                          .testTag("player_unmute_chip"),
+              ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                  Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                  Text("Activar sonido", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                }
+              }
             }
 
             if ((botCheckDetected || embedErrorDetected) && !curPlayer.isInPipMode) {
@@ -837,6 +886,28 @@ fun YouTubeSmartPlayerScreen(
                             style = MaterialTheme.typography.labelMedium,
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                          IconButton(
+                              onClick = {
+                                val nextMuted = !isMuted
+                                isMuted = nextMuted
+                                if (nextMuted) {
+                                  autoMutedByWebView = false
+                                  safeEvaluateJs(webViewRef, "if(window.muteTubeYou) muteTubeYou();")
+                                } else {
+                                  autoMutedByWebView = false
+                                  safeEvaluateJs(webViewRef, "if(window.unmuteTubeYou) unmuteTubeYou(${latestEffectiveVolume.value});")
+                                }
+                              },
+                              modifier = Modifier.testTag("player_mute_button"),
+                          ) {
+                            Icon(
+                                imageVector =
+                                    if (isMuted || autoMutedByWebView) Icons.AutoMirrored.Filled.VolumeOff
+                                    else Icons.AutoMirrored.Filled.VolumeUp,
+                                contentDescription = if (isMuted || autoMutedByWebView) "Activar sonido" else "Silenciar",
+                                tint = if (autoMutedByWebView && !isMuted) tokens.accent else Color.White,
+                            )
+                          }
                           AssistChip(
                               onClick = { latestOnUpdatePlayerState.value { it.copy(isCinemaMode = !it.isCinemaMode) } },
                               label = { Text(if (curPlayer.isCinemaMode) "Cine" else "Normal", color = Color.White) },
@@ -1333,11 +1404,13 @@ fun YouTubeIFrameWebView(
     isShort: Boolean = false,
     requestWebPlaybackNonce: Int = 0,
     isGoogleYouTubeLinked: Boolean = false,
+    pauseOnLifecyclePause: Boolean = true,
     modifier: Modifier = Modifier,
     onWebViewReady: (WebView?) -> Unit,
     onProgress: (posSec: Int, durSec: Int, playing: Boolean) -> Unit,
     onQualities: (List<String>) -> Unit,
     onBufferingChanged: (Boolean) -> Unit = {},
+    onMutedChanged: (Boolean) -> Unit = {},
     onNativeFallbackChanged: (Boolean) -> Unit = {},
     onBotCheckDetected: () -> Unit = {},
     onHardBotCheckDetected: () -> Unit = {},
@@ -1394,10 +1467,12 @@ fun YouTubeIFrameWebView(
     val latestOnProgress by rememberUpdatedState(onProgress)
     val latestOnQualities by rememberUpdatedState(onQualities)
     val latestOnBufferingChanged by rememberUpdatedState(onBufferingChanged)
+    val latestOnMutedChanged by rememberUpdatedState(onMutedChanged)
     val latestOnNativeFallbackChanged by rememberUpdatedState(onNativeFallbackChanged)
     val latestOnBotCheckDetected by rememberUpdatedState(onBotCheckDetected)
     val latestOnHardBotCheckDetected by rememberUpdatedState(onHardBotCheckDetected)
     val latestOnVideoEnded by rememberUpdatedState(onVideoEnded)
+    val latestPauseOnLifecyclePause by rememberUpdatedState(pauseOnLifecyclePause)
 
     val directEmbedUrl =
         remember(loadSignature, autoplay, captions, preferredYtQuality, startSec) {
@@ -1423,13 +1498,27 @@ fun YouTubeIFrameWebView(
         (function() {
           if (window._tyHooked) return;
           window._tyHooked = true;
-          var desiredVol = ${(volPercent / 100.0).coerceIn(0.0, 1.0)};
+          window._tyDesiredVol = ${(volPercent / 100.0).coerceIn(0.0, 1.0)};
+          window._tyUserMuted = false;
           var autoPlay = $wantAutoplay;
           var autoTried = false;
           var errorReported = false;
           var startedOnce = false;
-          var unmutedOnce = false;
           window._tyDesiredRate = 1.0;
+
+          function ytApiCmd(func, args) {
+            try {
+              var msg = JSON.stringify({ event: 'command', func: func, args: args || [] });
+              window.postMessage(msg, '*');
+            } catch(e) {}
+          }
+
+          function reportMute(v) {
+            try {
+              var mutedNow = !!(v && (v.muted || v.volume === 0));
+              AndroidBridge.onMuteState(mutedNow);
+            } catch(e) {}
+          }
 
           try {
             var style = document.getElementById('ty-clean-css') || document.createElement('style');
@@ -1446,6 +1535,7 @@ fun YouTubeIFrameWebView(
               var playing = !v.paused && !v.ended && v.readyState >= 2;
               if (playing) startedOnce = true;
               AndroidBridge.onProgress(cur, dur, playing);
+              reportMute(v);
             } catch(e) {}
           }
 
@@ -1457,26 +1547,28 @@ fun YouTubeIFrameWebView(
               v.setAttribute('playsinline', '');
               v.setAttribute('webkit-playsinline', '');
               v.playbackRate = window._tyDesiredRate || 1.0;
-              v.volume = desiredVol;
+              v.volume = window._tyDesiredVol;
+              if (!window._tyUserMuted) {
+                v.muted = false;
+              }
             } catch(e) {}
 
             v.addEventListener('playing', function() {
               try {
                 v.playbackRate = window._tyDesiredRate || 1.0;
-                if (!unmutedOnce && v.muted) {
-                  unmutedOnce = true;
-                  v.muted = false;
-                  v.volume = desiredVol;
-                  setTimeout(function() {
-                    if (v.paused) {
-                      v.muted = true;
-                      var pRetry = v.play();
-                      if (pRetry && pRetry.catch) pRetry.catch(function(){});
-                    }
-                  }, 120);
+                if (!window._tyUserMuted) {
+                  v.volume = window._tyDesiredVol;
+                  if (v.muted) {
+                    v.muted = false;
+                    ytApiCmd('unMute');
+                    ytApiCmd('setVolume', [Math.round(window._tyDesiredVol * 100)]);
+                  }
                 }
               } catch(e) {}
               reportProgress(v);
+            });
+            v.addEventListener('volumechange', function() {
+              reportMute(v);
             });
             v.addEventListener('timeupdate', function() {
               if (!v.paused && v.currentTime > 0) {
@@ -1523,17 +1615,23 @@ fun YouTubeIFrameWebView(
           function tryPlay(v) {
             if (!v) {
               clickEmbedStart();
+              ytApiCmd('playVideo');
               return;
             }
             try {
               v.playbackRate = window._tyDesiredRate || 1.0;
-              v.volume = desiredVol;
-              v.muted = false;
+              v.volume = window._tyDesiredVol;
+              v.muted = !!window._tyUserMuted;
+              if (!window._tyUserMuted) {
+                ytApiCmd('unMute');
+                ytApiCmd('setVolume', [Math.round(window._tyDesiredVol * 100)]);
+              }
               var p = v.play();
               if (p && p.catch) {
                 p.catch(function() {
                   try {
                     v.muted = true;
+                    reportMute(v);
                     var p2 = v.play();
                     if (p2 && p2.catch) p2.catch(function(){ clickEmbedStart(); });
                   } catch(e2) {
@@ -1548,34 +1646,74 @@ fun YouTubeIFrameWebView(
 
           window.playTubeYou = function() {
             autoPlay = true;
-            unmutedOnce = true;
             var v = document.querySelector('video');
             if (v) {
               wireVideo(v);
               tryPlay(v);
             } else {
               clickEmbedStart();
+              ytApiCmd('playVideo');
             }
           };
           window.pauseTubeYou = function() {
             var v = document.querySelector('video');
             if (v) try { v.pause(); } catch(e) {}
+            ytApiCmd('pauseVideo');
           };
           window.seekTubeYouTo = function(s) {
             var v = document.querySelector('video');
             if (v) try { v.currentTime = s; } catch(e) {}
+            ytApiCmd('seekTo', [s, true]);
           };
           window.setTubeYouRate = function(r) {
             window._tyDesiredRate = r || 1.0;
             var v = document.querySelector('video');
             if (v) try { v.playbackRate = window._tyDesiredRate; } catch(e) {}
+            ytApiCmd('setPlaybackRate', [window._tyDesiredRate]);
+          };
+          window.muteTubeYou = function() {
+            window._tyUserMuted = true;
+            var v = document.querySelector('video');
+            if (v) {
+              try { v.muted = true; } catch(e) {}
+              reportMute(v);
+            }
+            ytApiCmd('mute');
+          };
+          window.unmuteTubeYou = function(vol) {
+            window._tyUserMuted = false;
+            if (typeof vol === 'number') {
+              window._tyDesiredVol = Math.max(0, Math.min(1, vol / 100.0));
+            }
+            var v = document.querySelector('video');
+            if (v) {
+              try {
+                v.muted = false;
+                v.volume = window._tyDesiredVol;
+              } catch(e) {}
+              reportMute(v);
+            }
+            ytApiCmd('unMute');
+            ytApiCmd('setVolume', [Math.round(window._tyDesiredVol * 100)]);
           };
           window.setTubeYouVolume = function(vol) {
-            desiredVol = Math.max(0, Math.min(1, vol / 100.0));
+            window._tyDesiredVol = Math.max(0, Math.min(1, vol / 100.0));
             var v = document.querySelector('video');
-            if (v) try { v.muted = false; v.volume = desiredVol; } catch(e) {}
+            if (v) {
+              try {
+                v.volume = window._tyDesiredVol;
+                if (!window._tyUserMuted) v.muted = false;
+              } catch(e) {}
+              reportMute(v);
+            }
+            if (!window._tyUserMuted) {
+              ytApiCmd('unMute');
+            }
+            ytApiCmd('setVolume', [Math.round(window._tyDesiredVol * 100)]);
           };
-          window.setTubeYouQuality = function(q) {};
+          window.setTubeYouQuality = function(q) {
+            if (q && q !== 'default') ytApiCmd('setPlaybackQuality', [q]);
+          };
           window.setTubeYouCaptions = function(on) {
             var v = document.querySelector('video');
             if (!v || !v.textTracks) return;
@@ -1633,11 +1771,18 @@ fun YouTubeIFrameWebView(
         (function() {
           if (window._tyMobHooked) return;
           window._tyMobHooked = true;
-          var desiredVol = ${(volPercent / 100.0).coerceIn(0.0, 1.0)};
+          window._tyDesiredVol = ${(volPercent / 100.0).coerceIn(0.0, 1.0)};
+          window._tyUserMuted = false;
           var startedOnce = false;
           var errorReported = false;
           var fitMode = '${if (isShort) "cover" else "contain"}';
           window._tyDesiredRate = 1.0;
+          function reportMobMute(v) {
+            try {
+              var mutedNow = !!(v && (v.muted || v.volume === 0));
+              AndroidBridge.onMuteState(mutedNow);
+            } catch(e) {}
+          }
           try {
             var style = document.getElementById('ty-mob-css') || document.createElement('style');
             style.id = 'ty-mob-css';
@@ -1656,12 +1801,22 @@ fun YouTubeIFrameWebView(
             if (playing) startedOnce = true;
             try {
               AndroidBridge.onProgress(Math.floor(v.currentTime||0), Math.floor(v.duration||0), playing);
+              reportMobMute(v);
             } catch(e) {}
           }
           function wireMob(v) {
             if (!v || v._tyMobWired) return;
             v._tyMobWired = true;
-            v.addEventListener('playing', function() { reportMob(v); });
+            v.addEventListener('playing', function() {
+              try {
+                if (!window._tyUserMuted && v.muted) {
+                  v.muted = false;
+                  v.volume = window._tyDesiredVol;
+                }
+              } catch(e) {}
+              reportMob(v);
+            });
+            v.addEventListener('volumechange', function() { reportMobMute(v); });
             v.addEventListener('timeupdate', function() { if (!v.paused && v.currentTime > 0) reportMob(v); });
             v.addEventListener('pause', function() { reportMob(v); });
             v.addEventListener('ended', function() { try { AndroidBridge.onState(0); } catch(e) {} });
@@ -1670,14 +1825,33 @@ fun YouTubeIFrameWebView(
             var v = document.querySelector('video');
             if (v) {
               wireMob(v);
+              try {
+                v.volume = window._tyDesiredVol;
+                v.muted = !!window._tyUserMuted;
+              } catch(e) {}
               var p = v.play();
-              if (p && p.catch) p.catch(function(){ v.muted = true; var p2 = v.play(); if (p2 && p2.catch) p2.catch(function(){}); });
+              if (p && p.catch) p.catch(function(){ v.muted = true; reportMobMute(v); var p2 = v.play(); if (p2 && p2.catch) p2.catch(function(){}); });
             }
           };
           window.pauseTubeYou = function() { var v = document.querySelector('video'); if (v) try { v.pause(); } catch(e) {} };
           window.seekTubeYouTo = function(s) { var v = document.querySelector('video'); if (v) try { v.currentTime = s; } catch(e) {} };
           window.setTubeYouRate = function(r) { window._tyDesiredRate = r || 1.0; var v = document.querySelector('video'); if (v) try { v.playbackRate = window._tyDesiredRate; } catch(e) {} };
-          window.setTubeYouVolume = function(vol) { desiredVol = Math.max(0, Math.min(1, vol / 100.0)); var v = document.querySelector('video'); if (v) try { v.muted = false; v.volume = desiredVol; } catch(e) {} };
+          window.muteTubeYou = function() {
+            window._tyUserMuted = true;
+            var v = document.querySelector('video');
+            if (v) { try { v.muted = true; } catch(e) {} reportMobMute(v); }
+          };
+          window.unmuteTubeYou = function(vol) {
+            window._tyUserMuted = false;
+            if (typeof vol === 'number') window._tyDesiredVol = Math.max(0, Math.min(1, vol / 100.0));
+            var v = document.querySelector('video');
+            if (v) { try { v.muted = false; v.volume = window._tyDesiredVol; } catch(e) {} reportMobMute(v); }
+          };
+          window.setTubeYouVolume = function(vol) {
+            window._tyDesiredVol = Math.max(0, Math.min(1, vol / 100.0));
+            var v = document.querySelector('video');
+            if (v) { try { v.volume = window._tyDesiredVol; if (!window._tyUserMuted) v.muted = false; } catch(e) {} reportMobMute(v); }
+          };
           window.stopTubeYouTimers = function() { if (window._tyMobPoll) { clearInterval(window._tyMobPoll); window._tyMobPoll = null; } };
           var tries = 0;
           window._tyMobPoll = setInterval(function() {
@@ -1702,10 +1876,11 @@ fun YouTubeIFrameWebView(
               wireMob(v);
               try {
                 v.playbackRate = window._tyDesiredRate || 1.0;
-                v.volume = desiredVol;
+                v.volume = window._tyDesiredVol;
                 if (v.paused && tries <= 8) {
+                  v.muted = !!window._tyUserMuted;
                   var p = v.play();
-                  if (p && p.catch) p.catch(function(){ v.muted = true; var p2 = v.play(); if (p2 && p2.catch) p2.catch(function(){}); });
+                  if (p && p.catch) p.catch(function(){ v.muted = true; reportMobMute(v); var p2 = v.play(); if (p2 && p2.catch) p2.catch(function(){}); });
                 }
                 if (!v.paused && v.readyState >= 2) {
                   reportMob(v);
@@ -1728,6 +1903,9 @@ fun YouTubeIFrameWebView(
         when (event) {
           Lifecycle.Event.ON_PAUSE -> {
             if (!isDisposed && !destroyedOnce.get()) {
+              if (latestPauseOnLifecyclePause) {
+                safeEvaluateJs(wv, "if(window.pauseTubeYou) pauseTubeYou();")
+              }
               runCatching { wv?.onPause() }
             }
           }
@@ -1871,6 +2049,12 @@ fun YouTubeIFrameWebView(
                   fun onProgress(pos: Int, dur: Int, playing: Boolean) {
                     if (isDisposed) return
                     post { if (!isDisposed) latestOnProgress(pos, dur, playing) }
+                  }
+
+                  @JavascriptInterface
+                  fun onMuteState(muted: Boolean) {
+                    if (isDisposed) return
+                    post { if (!isDisposed) latestOnMutedChanged(muted) }
                   }
 
                   @JavascriptInterface

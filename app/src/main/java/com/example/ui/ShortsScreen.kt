@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -157,6 +159,8 @@ fun ShortsScreen(
         var requestWebPlaybackNonce by remember(video.id) { mutableStateOf(0) }
         var nativeFallbackMode by remember(video.id) { mutableStateOf(false) }
         var focusVolumeScale by remember { mutableFloatStateOf(1.0f) }
+        var isMuted by remember(video.id) { mutableStateOf(false) }
+        var autoMutedByWebView by remember(video.id) { mutableStateOf(false) }
         val effectiveVol = (settings.audioVolumePercent.coerceIn(10, 100) * focusVolumeScale).roundToInt().coerceIn(0, 100)
 
         LaunchedEffect(isCurrentPage, video.id, sessionRefreshNonce, reloadNonce) {
@@ -235,6 +239,13 @@ fun ShortsScreen(
                 },
                 onQualities = {},
                 onBufferingChanged = { buf -> isBuffering = buf },
+                onMutedChanged = { muted ->
+                  if (muted && !isMuted) {
+                    autoMutedByWebView = true
+                  } else if (!muted) {
+                    autoMutedByWebView = false
+                  }
+                },
                 onNativeFallbackChanged = { fallback ->
                   nativeFallbackMode = fallback
                   if (fallback) isBuffering = false
@@ -285,14 +296,47 @@ fun ShortsScreen(
                         isBuffering = true
                         botCheckDetected = false
                         embedErrorDetected = false
-                        safeEvaluateJs(webView, "playTubeYou();")
+                        if (!isMuted) {
+                          autoMutedByWebView = false
+                          safeEvaluateJs(webView, "if(window.unmuteTubeYou) unmuteTubeYou($effectiveVol); playTubeYou();")
+                        } else {
+                          safeEvaluateJs(webView, "playTubeYou();")
+                        }
                         isPaused = false
+                      } else if (autoMutedByWebView && !isMuted) {
+                        autoMutedByWebView = false
+                        safeEvaluateJs(webView, "if(window.unmuteTubeYou) unmuteTubeYou($effectiveVol);")
                       } else {
                         safeEvaluateJs(webView, "pauseTubeYou();")
                         isPaused = true
                       }
                     }
             )
+          }
+
+          if (isCurrentPage && autoMutedByWebView && !isMuted && hasStartedPlaying) {
+            Surface(
+                onClick = {
+                  autoMutedByWebView = false
+                  safeEvaluateJs(webView, "if(window.unmuteTubeYou) unmuteTubeYou($effectiveVol);")
+                },
+                color = tokens.accent.copy(alpha = 0.94f),
+                shape = CircleShape,
+                modifier =
+                    Modifier.align(Alignment.TopEnd)
+                        .statusBarsPadding()
+                        .padding(top = 14.dp, end = 14.dp)
+                        .testTag("shorts_unmute_chip"),
+            ) {
+              Row(
+                  modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(6.dp),
+              ) {
+                Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                Text("Activar sonido", color = Color.White, style = MaterialTheme.typography.labelLarge)
+              }
+            }
           }
 
           if (isPaused && !isBuffering && !nativeFallbackMode) {
@@ -493,8 +537,36 @@ fun ShortsScreen(
 
               FilledTonalIconButton(
                   onClick = {
-                    if (isPaused) safeEvaluateJs(webView, "playTubeYou();")
-                    else safeEvaluateJs(webView, "pauseTubeYou();")
+                    val nextMuted = !isMuted
+                    isMuted = nextMuted
+                    autoMutedByWebView = false
+                    if (nextMuted) safeEvaluateJs(webView, "if(window.muteTubeYou) muteTubeYou();")
+                    else safeEvaluateJs(webView, "if(window.unmuteTubeYou) unmuteTubeYou($effectiveVol);")
+                  },
+                  colors = actionColors,
+                  modifier = Modifier.testTag("shorts_mute_button"),
+              ) {
+                Icon(
+                    if (isMuted || autoMutedByWebView) Icons.AutoMirrored.Filled.VolumeOff
+                    else Icons.AutoMirrored.Filled.VolumeUp,
+                    contentDescription = if (isMuted || autoMutedByWebView) "Activar sonido" else "Silenciar",
+                    tint = if (autoMutedByWebView && !isMuted) tokens.accent else Color.White,
+                    modifier = Modifier.size(24.dp),
+                )
+              }
+
+              FilledTonalIconButton(
+                  onClick = {
+                    if (isPaused) {
+                      if (!isMuted) {
+                        autoMutedByWebView = false
+                        safeEvaluateJs(webView, "if(window.unmuteTubeYou) unmuteTubeYou($effectiveVol); playTubeYou();")
+                      } else {
+                        safeEvaluateJs(webView, "playTubeYou();")
+                      }
+                    } else {
+                      safeEvaluateJs(webView, "pauseTubeYou();")
+                    }
                     isPaused = !isPaused
                   },
                   colors = actionColors,

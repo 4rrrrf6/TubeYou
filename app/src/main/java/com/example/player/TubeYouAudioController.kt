@@ -55,10 +55,12 @@ fun TubeYouAudioFocusEffect(
 
   DisposableEffect(context, isPlaying) {
     if (!isPlaying) {
+      latestVolumeScale(1.0f)
       return@DisposableEffect onDispose {}
     }
     val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     if (audioManager == null) {
+      latestVolumeScale(1.0f)
       return@DisposableEffect onDispose {}
     }
 
@@ -73,31 +75,36 @@ fun TubeYouAudioFocusEffect(
         }
 
     var focusRequest: AudioFocusRequest? = null
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val attrs =
-          AudioAttributes.Builder()
-              .setUsage(AudioAttributes.USAGE_MEDIA)
-              .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
-              .build()
-      val req =
-          AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
-              .setAudioAttributes(attrs)
-              .setAcceptsDelayedFocusGain(true)
-              .setWillPauseWhenDucked(false)
-              .setOnAudioFocusChangeListener(listener)
-              .build()
-      focusRequest = req
-      audioManager.requestAudioFocus(req)
-    } else {
-      @Suppress("DEPRECATION")
-      audioManager.requestAudioFocus(
-          listener,
-          AudioManager.STREAM_MUSIC,
-          AudioManager.AUDIOFOCUS_GAIN,
-      )
+    val focusResult =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          val attrs =
+              AudioAttributes.Builder()
+                  .setUsage(AudioAttributes.USAGE_MEDIA)
+                  .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                  .build()
+          val req =
+              AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                  .setAudioAttributes(attrs)
+                  .setAcceptsDelayedFocusGain(true)
+                  .setWillPauseWhenDucked(false)
+                  .setOnAudioFocusChangeListener(listener)
+                  .build()
+          focusRequest = req
+          audioManager.requestAudioFocus(req)
+        } else {
+          @Suppress("DEPRECATION")
+          audioManager.requestAudioFocus(
+              listener,
+              AudioManager.STREAM_MUSIC,
+              AudioManager.AUDIOFOCUS_GAIN,
+          )
+        }
+    if (focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+      latestVolumeScale(1.0f)
     }
 
     onDispose {
+      latestVolumeScale(1.0f)
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
       } else {

@@ -86,11 +86,10 @@ fun TubeYouTheme(
   val customAccent = parseHexColor(settings.customAccentHex, AccentCrimson)
 
   val colorScheme: ColorScheme =
-      if (style == DesignStyle.MATERIAL_3 &&
-          settings.dynamicColors &&
-          Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-      ) {
-        if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+      if (settings.dynamicColors && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val dynamicBase =
+            if (isDark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        adaptDynamicSchemeForStyle(dynamicBase, style = style, isDark = isDark)
       } else {
         buildStyledColorScheme(style = style, isDark = isDark, accent = customAccent)
       }
@@ -194,21 +193,20 @@ fun TubeYouTheme(
       when (style) {
         DesignStyle.MATERIAL_3 -> listOf(colorScheme.background, colorScheme.background)
         DesignStyle.LIQUID_GLASS ->
-            if (isDark)
-                listOf(
-                    Color(0xFF050814),
-                    Color(0xFF0D1730),
-                    Color(0xFF070C1B),
-                )
-            else
-                listOf(
-                    Color(0xFFE3EEFC),
-                    Color(0xFFF0F5FF),
-                    Color(0xFFE6EEFA),
-                )
-        DesignStyle.FLUENT ->
-            if (isDark) listOf(FluentDarkBg, FluentDarkBg)
-            else listOf(FluentLightBg, FluentLightBg)
+            if (isDark) {
+              listOf(
+                  blendColors(colorScheme.background, colorScheme.primaryContainer, 0.22f),
+                  blendColors(colorScheme.surfaceContainerLow, colorScheme.secondaryContainer, 0.26f),
+                  blendColors(colorScheme.background, colorScheme.tertiaryContainer, 0.20f),
+              )
+            } else {
+              listOf(
+                  blendColors(colorScheme.background, colorScheme.primaryContainer, 0.34f),
+                  blendColors(colorScheme.surfaceContainerLowest, colorScheme.secondaryContainer, 0.28f),
+                  blendColors(colorScheme.background, colorScheme.tertiaryContainer, 0.30f),
+              )
+            }
+        DesignStyle.FLUENT -> listOf(colorScheme.background, colorScheme.background)
       }
 
   val tokens =
@@ -247,104 +245,103 @@ fun TubeYouTheme(
   }
 }
 
-private fun buildStyledColorScheme(
+internal fun adaptDynamicSchemeForStyle(
+    base: ColorScheme,
+    style: DesignStyle,
+    isDark: Boolean,
+): ColorScheme =
+    when (style) {
+      DesignStyle.MATERIAL_3 -> base
+      DesignStyle.LIQUID_GLASS ->
+          base.copy(
+              background =
+                  if (isDark) blendColors(base.background, base.primary, 0.05f)
+                  else blendColors(base.background, base.primary, 0.04f),
+              surface =
+                  if (isDark) blendColors(base.surface, base.primaryContainer, 0.14f)
+                  else blendColors(base.surface, Color.White, 0.45f),
+          )
+      DesignStyle.FLUENT ->
+          base.copy(
+              background =
+                  if (isDark) blendColors(FluentDarkBg, base.primary, 0.03f)
+                  else blendColors(FluentLightBg, base.primary, 0.02f),
+              surface =
+                  if (isDark) blendColors(FluentDarkSurface, base.surfaceContainerLow, 0.35f)
+                  else blendColors(FluentLightSurface, base.surfaceContainerLowest, 0.40f),
+          )
+    }
+
+internal fun buildStyledColorScheme(
     style: DesignStyle,
     isDark: Boolean,
     accent: Color,
 ): ColorScheme {
   val primaryColor =
       if (style == DesignStyle.FLUENT && accent == AccentCrimson) AccentFluentAzure else accent
-  val secondaryColor =
-      when (style) {
-        DesignStyle.MATERIAL_3 -> Color(0xFF7A5AF8)
-        DesignStyle.LIQUID_GLASS -> Color(0xFF38BDF8)
-        DesignStyle.FLUENT -> Color(0xFF00B7C3)
-      }
-  val tertiaryColor =
-      when (style) {
-        DesignStyle.MATERIAL_3 -> Color(0xFF00BFA5)
-        DesignStyle.LIQUID_GLASS -> Color(0xFFA855F7)
-        DesignStyle.FLUENT -> Color(0xFF8764B8)
-      }
+  val secondaryColor = shiftHue(primaryColor, 34f, saturationScale = 0.72f)
+  val tertiaryColor = shiftHue(primaryColor, -52f, saturationScale = 0.78f)
   return if (isDark) {
-    val bg =
+    val baseBg =
         when (style) {
           DesignStyle.MATERIAL_3 -> M3DarkBg
           DesignStyle.LIQUID_GLASS -> GlassDarkBg
           DesignStyle.FLUENT -> FluentDarkBg
         }
-    val surface =
-        when (style) {
-          DesignStyle.MATERIAL_3 -> M3DarkSurface
-          DesignStyle.LIQUID_GLASS -> GlassDarkSurface
-          DesignStyle.FLUENT -> FluentDarkSurface
-        }
-    val surfaceVar =
-        when (style) {
-          DesignStyle.MATERIAL_3 -> M3DarkSurfaceVariant
-          DesignStyle.LIQUID_GLASS -> Color(0xFF1A2947)
-          DesignStyle.FLUENT -> FluentDarkSurfaceVariant
-        }
+    val bg = blendColors(baseBg, primaryColor, 0.04f)
+    val surface = blendColors(bg, Color.White, 0.045f)
+    val surfaceVar = blendColors(surface, primaryColor, 0.08f)
     darkColorScheme(
         primary = primaryColor,
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFF3E222B),
-        onPrimaryContainer = Color(0xFFFFD9E2),
+        onPrimary = readableOn(primaryColor),
+        primaryContainer = blendColors(bg, primaryColor, 0.34f),
+        onPrimaryContainer = blendColors(primaryColor, Color.White, 0.76f),
         secondary = secondaryColor,
-        onSecondary = Color.White,
-        secondaryContainer = Color(0xFF2D2842),
-        onSecondaryContainer = Color(0xFFE5DEFF),
+        onSecondary = readableOn(secondaryColor),
+        secondaryContainer = blendColors(bg, secondaryColor, 0.30f),
+        onSecondaryContainer = blendColors(secondaryColor, Color.White, 0.78f),
         tertiary = tertiaryColor,
-        onTertiary = Color.White,
-        tertiaryContainer = Color(0xFF143832),
-        onTertiaryContainer = Color(0xFFB5F2E6),
+        onTertiary = readableOn(tertiaryColor),
+        tertiaryContainer = blendColors(bg, tertiaryColor, 0.30f),
+        onTertiaryContainer = blendColors(tertiaryColor, Color.White, 0.78f),
         background = bg,
         onBackground = Color(0xFFECEAEF),
         surface = surface,
         onSurface = Color(0xFFECEAEF),
         surfaceVariant = surfaceVar,
         onSurfaceVariant = Color(0xFFC5C2CE),
-        surfaceContainerLowest = Color(0xFF0C0C10),
+        surfaceContainerLowest = blendColors(bg, Color.Black, 0.25f),
         surfaceContainerLow = surface,
-        surfaceContainer = Color(0xFF212028),
+        surfaceContainer = blendColors(bg, Color.White, 0.075f),
         surfaceContainerHigh = surfaceVar,
-        surfaceContainerHighest = Color(0xFF2E2D37),
-        outline = Color(0xFF5C5968),
-        outlineVariant = Color(0xFF353440),
+        surfaceContainerHighest = blendColors(bg, Color.White, 0.13f),
+        outline = Color(0xFF6B6878),
+        outlineVariant = blendColors(bg, Color.White, 0.16f),
         error = Color(0xFFFFB4AB),
     )
   } else {
-    val bg =
+    val baseBg =
         when (style) {
           DesignStyle.MATERIAL_3 -> M3LightBg
           DesignStyle.LIQUID_GLASS -> GlassLightBg
           DesignStyle.FLUENT -> FluentLightBg
         }
-    val surface =
-        when (style) {
-          DesignStyle.MATERIAL_3 -> M3LightSurface
-          DesignStyle.LIQUID_GLASS -> GlassLightSurface
-          DesignStyle.FLUENT -> FluentLightSurface
-        }
-    val surfaceVar =
-        when (style) {
-          DesignStyle.MATERIAL_3 -> M3LightSurfaceVariant
-          DesignStyle.LIQUID_GLASS -> Color(0xFFDDE8F8)
-          DesignStyle.FLUENT -> FluentLightSurfaceVariant
-        }
+    val bg = blendColors(baseBg, primaryColor, 0.03f)
+    val surface = blendColors(bg, Color.White, 0.55f)
+    val surfaceVar = blendColors(bg, primaryColor, 0.11f)
     lightColorScheme(
         primary = primaryColor,
-        onPrimary = Color.White,
-        primaryContainer = Color(0xFFFFD9E2),
-        onPrimaryContainer = Color(0xFF3A071A),
+        onPrimary = readableOn(primaryColor),
+        primaryContainer = blendColors(Color.White, primaryColor, 0.18f),
+        onPrimaryContainer = blendColors(primaryColor, Color.Black, 0.65f),
         secondary = secondaryColor,
-        onSecondary = Color.White,
-        secondaryContainer = Color(0xFFE7E0FF),
-        onSecondaryContainer = Color(0xFF1F1647),
+        onSecondary = readableOn(secondaryColor),
+        secondaryContainer = blendColors(Color.White, secondaryColor, 0.16f),
+        onSecondaryContainer = blendColors(secondaryColor, Color.Black, 0.65f),
         tertiary = tertiaryColor,
-        onTertiary = Color.White,
-        tertiaryContainer = Color(0xFFC2F5EC),
-        onTertiaryContainer = Color(0xFF00201B),
+        onTertiary = readableOn(tertiaryColor),
+        tertiaryContainer = blendColors(Color.White, tertiaryColor, 0.18f),
+        onTertiaryContainer = blendColors(tertiaryColor, Color.Black, 0.65f),
         background = bg,
         onBackground = Color(0xFF1C1B20),
         surface = surface,
@@ -353,12 +350,60 @@ private fun buildStyledColorScheme(
         onSurfaceVariant = Color(0xFF4B4954),
         surfaceContainerLowest = Color.White,
         surfaceContainerLow = surface,
-        surfaceContainer = Color(0xFFEEE9F1),
+        surfaceContainer = blendColors(bg, primaryColor, 0.06f),
         surfaceContainerHigh = surfaceVar,
-        surfaceContainerHighest = Color(0xFFE1DBE6),
+        surfaceContainerHighest = blendColors(bg, primaryColor, 0.15f),
         outline = Color(0xFF7B7784),
-        outlineVariant = Color(0xFFCAC5D0),
+        outlineVariant = blendColors(bg, Color.Black, 0.14f),
         error = Color(0xFFBA1A1A),
     )
   }
+}
+
+private fun blendColors(from: Color, to: Color, fraction: Float): Color {
+  val t = fraction.coerceIn(0f, 1f)
+  return Color(
+      red = from.red + (to.red - from.red) * t,
+      green = from.green + (to.green - from.green) * t,
+      blue = from.blue + (to.blue - from.blue) * t,
+      alpha = 1f,
+  )
+}
+
+private fun readableOn(bg: Color): Color {
+  val luminance = 0.299f * bg.red + 0.587f * bg.green + 0.114f * bg.blue
+  return if (luminance > 0.62f) Color(0xFF16161B) else Color.White
+}
+
+private fun shiftHue(color: Color, degrees: Float, saturationScale: Float = 1f): Color {
+  val r = color.red
+  val g = color.green
+  val b = color.blue
+  val max = maxOf(r, g, b)
+  val min = minOf(r, g, b)
+  val delta = max - min
+  var h =
+      when {
+        delta < 1e-5f -> 0f
+        max == r -> 60f * (((g - b) / delta) % 6f)
+        max == g -> 60f * (((b - r) / delta) + 2f)
+        else -> 60f * (((r - g) / delta) + 4f)
+      }
+  if (h < 0f) h += 360f
+  val s = if (max <= 1e-5f) 0f else ((delta / max) * saturationScale).coerceIn(0f, 1f)
+  val v = max.coerceIn(0.25f, 0.96f)
+  val shiftedH = ((h + degrees) % 360f + 360f) % 360f
+  val c = v * s
+  val x = c * (1f - kotlin.math.abs((shiftedH / 60f) % 2f - 1f))
+  val m = v - c
+  val (nr, ng, nb) =
+      when {
+        shiftedH < 60f -> Triple(c, x, 0f)
+        shiftedH < 120f -> Triple(x, c, 0f)
+        shiftedH < 180f -> Triple(0f, c, x)
+        shiftedH < 240f -> Triple(0f, x, c)
+        shiftedH < 300f -> Triple(x, 0f, c)
+        else -> Triple(c, 0f, x)
+      }
+  return Color(red = (nr + m).coerceIn(0f, 1f), green = (ng + m).coerceIn(0f, 1f), blue = (nb + m).coerceIn(0f, 1f), alpha = 1f)
 }

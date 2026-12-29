@@ -393,6 +393,17 @@ data class YouTubeChannel(
     val videoCountText: String,
 )
 
+data class MyYouTubeChannelInfo(
+    val id: String,
+    val title: String,
+    val description: String,
+    val avatarUrl: String,
+    val subscriberCountText: String,
+    val videoCountText: String,
+    val uploadsPlaylistId: String,
+    val likesPlaylistId: String,
+)
+
 data class YouTubePlaylistSummary(
     val id: String,
     val title: String,

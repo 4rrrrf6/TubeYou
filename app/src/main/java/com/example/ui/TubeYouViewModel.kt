@@ -19,6 +19,7 @@ import com.example.data.remote.YouTubeRepository
 import com.example.model.ChannelSubscription
 import com.example.model.FeedCategory
 import com.example.model.LibraryEntry
+import com.example.model.MyYouTubeChannelInfo
 import com.example.model.SearchFilterType
 import com.example.model.SearchHistoryEntry
 import com.example.model.UiState
@@ -30,9 +31,13 @@ import com.example.model.YouTubeChannel
 import com.example.model.YouTubeComment
 import com.example.model.YouTubePlaylistSummary
 import com.example.model.YouTubeVideo
+import com.example.player.PlaybackCoordinator
+import com.example.player.PlaybackEngine
+import com.example.player.PlaybackSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -165,11 +170,41 @@ class TubeYouViewModel(
   private val _activeProfileId = MutableStateFlow("default")
   val activeProfileId: StateFlow<String> = _activeProfileId.asStateFlow()
 
+  val playbackCoordinator = PlaybackCoordinator()
+
+  private val _activeDirectMedia = MutableStateFlow<PlaybackSource.DirectMedia?>(null)
+  val activeDirectMedia: StateFlow<PlaybackSource.DirectMedia?> = _activeDirectMedia.asStateFlow()
+
+  private val _youtubeOAuthConnected = MutableStateFlow(false)
+  val youtubeOAuthConnected: StateFlow<Boolean> = _youtubeOAuthConnected.asStateFlow()
+
+  private val _youtubeOAuthLoading = MutableStateFlow(false)
+  val youtubeOAuthLoading: StateFlow<Boolean> = _youtubeOAuthLoading.asStateFlow()
+
+  private val _myYouTubeChannel = MutableStateFlow<MyYouTubeChannelInfo?>(null)
+  val myYouTubeChannel: StateFlow<MyYouTubeChannelInfo?> = _myYouTubeChannel.asStateFlow()
+
   private val _youtubeOAuthPlaylists = MutableStateFlow<List<YouTubePlaylistSummary>>(emptyList())
   val youtubeOAuthPlaylists: StateFlow<List<YouTubePlaylistSummary>> = _youtubeOAuthPlaylists.asStateFlow()
 
   private val _youtubeOAuthChannels = MutableStateFlow<List<YouTubeChannel>>(emptyList())
   val youtubeOAuthChannels: StateFlow<List<YouTubeChannel>> = _youtubeOAuthChannels.asStateFlow()
+
+  private val _youtubeLikedVideos = MutableStateFlow<List<YouTubeVideo>>(emptyList())
+  val youtubeLikedVideos: StateFlow<List<YouTubeVideo>> = _youtubeLikedVideos.asStateFlow()
+
+  private val _youtubeMyUploads = MutableStateFlow<List<YouTubeVideo>>(emptyList())
+  val youtubeMyUploads: StateFlow<List<YouTubeVideo>> = _youtubeMyUploads.asStateFlow()
+
+  private val _selectedYouTubePlaylist = MutableStateFlow<YouTubePlaylistSummary?>(null)
+  val selectedYouTubePlaylist: StateFlow<YouTubePlaylistSummary?> = _selectedYouTubePlaylist.asStateFlow()
+
+  private val _selectedPlaylistVideosState = MutableStateFlow<UiState<List<YouTubeVideo>>>(UiState.Success(emptyList()))
+  val selectedPlaylistVideosState: StateFlow<UiState<List<YouTubeVideo>>> = _selectedPlaylistVideosState.asStateFlow()
+
+  val persistedYouTubeOAuthLinked: StateFlow<Boolean> =
+      prefsStore.youtubeOAuthLinked
+          .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), false)
 
   private val _isGoogleYouTubeLinked = MutableStateFlow(false)
   val isGoogleYouTubeLinked: StateFlow<Boolean> = _isGoogleYouTubeLinked.asStateFlow()
@@ -373,6 +408,16 @@ class TubeYouViewModel(
       }
 
   init {
+    playbackCoordinator.registerYouTubeStopper {
+      if (_playerState.value.currentVideo != null) {
+        _playerState.value = _playerState.value.copy(isPlaying = false, isMinimized = true, isFullscreen = false)
+      }
+    }
+    playbackCoordinator.registerMedia3Stopper {
+      if (_activeDirectMedia.value != null) {
+        _activeDirectMedia.value = null
+      }
+    }
     viewModelScope.launch {
       _activeProfileId.value = prefsStore.activeProfileId.first()
       loadFeedCategory(FeedCategory.ALL)
@@ -424,6 +469,7 @@ class TubeYouViewModel(
 
   override fun onCleared() {
     super.onCleared()
+    playbackCoordinator.stopAll()
     try {
       mediaRouter?.removeCallback(mediaRouterCallback)
     } catch (_: Exception) {
@@ -756,10 +802,24 @@ class TubeYouViewModel(
     return null
   }
 
+  fun openDirectMedia(source: PlaybackSource.DirectMedia) {
+    playbackCoordinator.activateSource(source, autoPlay = true)
+    _activeDirectMedia.value = source
+  }
+
+  fun closeDirectMedia() {
+    _activeDirectMedia.value = null
+    playbackCoordinator.releaseEngine(PlaybackEngine.MEDIA3_EXOPLAYER)
+  }
+
   fun openShort(video: YouTubeVideo) {
     val shortVideo =
         if (video.isShort) video
         else video.copy(isShort = true, aspectRatio = 9f / 16f)
+    playbackCoordinator.activateSource(
+        PlaybackSource.YouTube(videoId = shortVideo.id, isShort = true, title = shortVideo.title),
+        autoPlay = settings.value.shortsAutoplay,
+    )
     val currentShorts = (_shortsState.value as? UiState.Success)?.data.orEmpty()
     val updated = listOf(shortVideo) + currentShorts.filter { it.id != shortVideo.id }
     _shortsState.value = UiState.Success(updated)
@@ -776,6 +836,10 @@ class TubeYouViewModel(
       return
     }
     val cfg = settings.value
+    playbackCoordinator.activateSource(
+        PlaybackSource.YouTube(videoId = video.id, isShort = false, title = video.title),
+        autoPlay = cfg.autoplayEnabled,
+    )
     val isWifi = isOnWifi()
     val preferredQuality = if (isWifi) cfg.preferredQualityWifi else cfg.preferredQualityCellular
     val existing = libraryEntries.value.firstOrNull { it.videoId == video.id }
@@ -979,6 +1043,7 @@ class TubeYouViewModel(
   fun closePlayer() {
     saveCurrentWatchProgress()
     _playerState.value = PlayerSessionState()
+    playbackCoordinator.releaseEngine(PlaybackEngine.YOUTUBE_IFRAME)
   }
 
   fun setPlayerStateUpdate(transform: (PlayerSessionState) -> PlayerSessionState) {
@@ -1022,25 +1087,42 @@ class TubeYouViewModel(
 
   fun toggleLike(video: YouTubeVideo) {
     val current = libraryEntries.value.firstOrNull { it.videoId == video.id }?.liked ?: false
+    val nextLiked = !current
     viewModelScope.launch {
       if (useCloud) {
         firestoreRepo!!.upsertLibraryEntry(
             profileId = _activeProfileId.value,
             video = video,
-            liked = !current,
+            liked = nextLiked,
         )
       } else {
-        upsertLocalLibrary(video = video, liked = !current)
+        upsertLocalLibrary(video = video, liked = nextLiked)
       }
       if (youTubeRepo.hasOAuthToken()) {
-        youTubeRepo.rateVideoWithOAuth(video.id, !current)
+        val synced = youTubeRepo.rateVideoWithOAuth(video.id, nextLiked)
+        if (synced) {
+          _youtubeLikedVideos.value =
+              if (nextLiked) (listOf(video) + _youtubeLikedVideos.value).distinctBy { it.id }
+              else _youtubeLikedVideos.value.filterNot { it.id == video.id }
+          _statusBanner.value =
+              if (nextLiked) "Me gusta sincronizado con tu cuenta de YouTube"
+              else "Me gusta quitado de tu cuenta de YouTube"
+        } else {
+          _statusBanner.value =
+              if (nextLiked) "Guardado solo en TubeYou (YouTube rechazó la operación OAuth)"
+              else "Quitado en TubeYou (sin cambios en YouTube)"
+        }
+      } else {
+        _statusBanner.value =
+            if (nextLiked) "Guardado en TubeYou (autoriza YouTube OAuth para sincronizarlo)"
+            else "Me gusta quitado de TubeYou"
       }
-      _statusBanner.value = if (!current) "Te gusta guardado en tu biblioteca" else "Me gusta quitado"
     }
   }
 
   fun toggleSubscription(channelId: String, channelTitle: String, avatarUrl: String = "") {
     val existing = subscriptions.value.any { it.channelId == channelId || it.channelTitle == channelTitle }
+    val subscribe = !existing
     viewModelScope.launch {
       val resolvedId = channelId.ifBlank { channelTitle }
       if (useCloud) {
@@ -1053,11 +1135,11 @@ class TubeYouViewModel(
                 subscriberCountText = "",
                 videoCountText = "",
             ),
-            subscribe = !existing,
+            subscribe = subscribe,
         )
       } else {
         val cur = _localSubscriptions.value.toMutableList()
-        if (existing) {
+        if (!subscribe) {
           cur.removeAll { it.channelId == channelId || it.channelTitle == channelTitle }
         } else {
           cur.add(
@@ -1073,8 +1155,25 @@ class TubeYouViewModel(
         }
         _localSubscriptions.value = cur
       }
-      _statusBanner.value =
-          if (!existing) "Suscrito a $channelTitle" else "Suscripción cancelada"
+      if (youTubeRepo.hasOAuthToken() && resolvedId.startsWith("UC")) {
+        val synced =
+            if (subscribe) youTubeRepo.subscribeWithOAuth(resolvedId)
+            else youTubeRepo.unsubscribeWithOAuth(resolvedId)
+        if (synced) {
+          _youtubeOAuthChannels.value = youTubeRepo.loadMyYouTubeSubscriptions()
+          _statusBanner.value =
+              if (subscribe) "Suscrito a $channelTitle en tu cuenta de YouTube"
+              else "Suscripción cancelada en YouTube"
+        } else {
+          _statusBanner.value =
+              if (subscribe) "Guardado en TubeYou (no se pudo sincronizar con YouTube)"
+              else "Cancelado en TubeYou (no se pudo sincronizar con YouTube)"
+        }
+      } else {
+        _statusBanner.value =
+            if (subscribe) "Guardado en TubeYou (autoriza YouTube OAuth para suscribirte en YouTube)"
+            else "Suscripción quitada en TubeYou"
+      }
     }
   }
 
@@ -1177,18 +1276,94 @@ class TubeYouViewModel(
     }
   }
 
-  fun onYouTubeOAuthConnected(accessToken: String) {
+  fun onYouTubeOAuthConnected(accessToken: String, silent: Boolean = false) {
     youTubeRepo.setYouTubeOAuthToken(accessToken)
+    _youtubeOAuthConnected.value = true
     viewModelScope.launch {
+      prefsStore.setYouTubeOAuthLinked(true)
       if (useCloud) {
         firestoreRepo!!.updateYouTubeOAuthStatus(true)
       } else {
         _localUserProfile.value = _localUserProfile.value?.copy(youtubeOAuthConnected = true)
       }
-      _youtubeOAuthPlaylists.value = youTubeRepo.loadMyYouTubePlaylists()
-      _youtubeOAuthChannels.value = youTubeRepo.loadMyYouTubeSubscriptions()
-      _statusBanner.value = "Autorización OAuth 2.0 de YouTube conectada"
+      refreshMyYouTubeAccount(showBanner = !silent)
     }
+  }
+
+  fun refreshMyYouTubeAccount(showBanner: Boolean = false) {
+    if (!youTubeRepo.hasOAuthToken()) {
+      if (showBanner) _statusBanner.value = "Autoriza primero tu cuenta de YouTube (OAuth 2.0)"
+      return
+    }
+    viewModelScope.launch {
+      _youtubeOAuthLoading.value = true
+      val q = settings.value.resolvedThumbnailQuality
+      val channelDef = async { youTubeRepo.loadMyYouTubeChannel() }
+      val playlistsDef = async { youTubeRepo.loadMyYouTubePlaylists() }
+      val subsDef = async { youTubeRepo.loadMyYouTubeSubscriptions() }
+      val likedDef = async { youTubeRepo.loadMyLikedVideos(q) }
+
+      val channel = channelDef.await()
+      val playlists = playlistsDef.await()
+      val subs = subsDef.await()
+      val liked = likedDef.await()
+
+      _myYouTubeChannel.value = channel
+      _youtubeOAuthPlaylists.value = playlists
+      _youtubeOAuthChannels.value = subs
+      _youtubeLikedVideos.value = liked
+
+      if (!channel?.uploadsPlaylistId.isNullOrBlank()) {
+        _youtubeMyUploads.value =
+            youTubeRepo.loadPlaylistVideos(channel!!.uploadsPlaylistId, q).getOrDefault(emptyList())
+      } else {
+        _youtubeMyUploads.value = emptyList()
+      }
+
+      _youtubeOAuthLoading.value = false
+      if (showBanner) {
+        val chName = channel?.title?.ifBlank { "tu canal" } ?: "tu cuenta de YouTube"
+        _statusBanner.value =
+            "Sincronizado con $chName (${playlists.size} listas, ${subs.size} suscripciones, ${liked.size} me gusta)"
+      }
+    }
+  }
+
+  fun disconnectYouTubeOAuth() {
+    youTubeRepo.setYouTubeOAuthToken(null)
+    _youtubeOAuthConnected.value = false
+    _myYouTubeChannel.value = null
+    _youtubeOAuthPlaylists.value = emptyList()
+    _youtubeOAuthChannels.value = emptyList()
+    _youtubeLikedVideos.value = emptyList()
+    _youtubeMyUploads.value = emptyList()
+    viewModelScope.launch {
+      prefsStore.setYouTubeOAuthLinked(false)
+      if (useCloud) {
+        firestoreRepo!!.updateYouTubeOAuthStatus(false)
+      } else {
+        _localUserProfile.value = _localUserProfile.value?.copy(youtubeOAuthConnected = false)
+      }
+      _statusBanner.value = "Autorización de YouTube desconectada"
+    }
+  }
+
+  fun openYouTubePlaylist(playlist: YouTubePlaylistSummary) {
+    _selectedYouTubePlaylist.value = playlist
+    _selectedPlaylistVideosState.value = UiState.Loading
+    viewModelScope.launch {
+      val res = youTubeRepo.loadPlaylistVideos(playlist.id, settings.value.resolvedThumbnailQuality)
+      res.onSuccess { vids ->
+        _selectedPlaylistVideosState.value = UiState.Success(vids)
+      }.onFailure { err ->
+        _selectedPlaylistVideosState.value =
+            UiState.Error(err.localizedMessage ?: "No se pudieron cargar los vídeos de la lista.")
+      }
+    }
+  }
+
+  fun closeYouTubePlaylist() {
+    _selectedYouTubePlaylist.value = null
   }
 
   fun selectCastRoute(route: MediaRouter.RouteInfo) {
