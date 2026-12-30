@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -35,6 +37,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -57,6 +60,8 @@ import androidx.compose.ui.window.DialogProperties
 
 import android.os.Build
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,6 +84,8 @@ fun GoogleYouTubeSessionDialog(
   }
   var hasSessionCookie by remember { mutableStateOf(false) }
   var hasFinished by remember { mutableStateOf(false) }
+  var isPageLoading by remember { mutableStateOf(true) }
+  var loadError by remember { mutableStateOf<String?>(null) }
   var rendererCrashed by remember { mutableStateOf(false) }
   var reloadKey by remember { mutableIntStateOf(0) }
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -132,7 +139,7 @@ fun GoogleYouTubeSessionDialog(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
     ) {
-      Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+      Column(modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -152,6 +159,7 @@ fun GoogleYouTubeSessionDialog(
             Text("Vincular cuenta de Google", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             Text(
                 if (rendererCrashed) "El navegador integrado se cerró. Pulsa Reintentar."
+                else if (loadError != null) loadError!!
                 else if (hasSessionCookie) "Sesión detectada. Pulsa Listo para reproducir."
                 else "Inicia sesión para que YouTube confirme tu cuenta en el reproductor.",
                 style = MaterialTheme.typography.labelSmall,
@@ -161,9 +169,9 @@ fun GoogleYouTubeSessionDialog(
           Button(
               onClick = {
                 if (!hasFinished) {
-                  val cmInst = CookieManager.getInstance()
                   val ytCookies =
                       runCatching {
+                        val cmInst = CookieManager.getInstance()
                         listOf("https://www.youtube.com", "https://m.youtube.com")
                             .joinToString("; ") { cmInst.getCookie(it).orEmpty() }
                       }.getOrNull().orEmpty()
@@ -173,7 +181,7 @@ fun GoogleYouTubeSessionDialog(
                           ytCookies.contains("__Secure-3PAPISID=") ||
                           ytCookies.contains("SID=")
                   hasFinished = true
-                  runCatching { cmInst.flush() }
+                  runCatching { CookieManager.getInstance().flush() }
                   if (logged) onLinked()
                   onDismiss()
                 }
@@ -184,6 +192,10 @@ fun GoogleYouTubeSessionDialog(
             Spacer(Modifier.width(4.dp))
             Text("Listo")
           }
+        }
+
+        if (isPageLoading && !rendererCrashed) {
+          LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
         }
 
         if (rendererCrashed) {
@@ -222,12 +234,14 @@ fun GoogleYouTubeSessionDialog(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
-                    val cm = CookieManager.getInstance()
-                    cm.setAcceptCookie(true)
-                    cm.setAcceptThirdPartyCookies(this, true)
+                    runCatching {
+                      val cm = CookieManager.getInstance()
+                      cm.setAcceptCookie(true)
+                      cm.setAcceptThirdPartyCookies(this, true)
+                    }
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
-                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.setSupportMultipleWindows(false)
                     settings.cacheMode = WebSettings.LOAD_DEFAULT
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -238,9 +252,30 @@ fun GoogleYouTubeSessionDialog(
                     webChromeClient = WebChromeClient()
                     webViewClient =
                         object : WebViewClient() {
+                          override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                            super.onPageStarted(view, url, favicon)
+                            if (!currentGuard.get()) {
+                              isPageLoading = true
+                              loadError = null
+                            }
+                          }
+
+                          override fun onReceivedError(
+                              view: WebView?,
+                              request: WebResourceRequest?,
+                              error: WebResourceError?,
+                          ) {
+                            super.onReceivedError(view, request, error)
+                            if (request?.isForMainFrame == true && !currentGuard.get()) {
+                              isPageLoading = false
+                              loadError = "No se pudo cargar la página de Google. Revisa tu conexión."
+                            }
+                          }
+
                           override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
                             if (hasFinished || currentGuard.get()) return
+                            isPageLoading = false
                             if (url != null) currentUrl = url
                             val ytCookies =
                                 runCatching {
@@ -257,8 +292,13 @@ fun GoogleYouTubeSessionDialog(
                             if (logged && url != null && url.contains("youtube.com")) {
                               hasFinished = true
                               runCatching { CookieManager.getInstance().flush() }
-                              onLinked()
-                              onDismiss()
+                              view?.post {
+                                onLinked()
+                                onDismiss()
+                              } ?: run {
+                                onLinked()
+                                onDismiss()
+                              }
                             }
                           }
 

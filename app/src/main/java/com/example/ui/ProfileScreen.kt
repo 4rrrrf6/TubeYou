@@ -7,9 +7,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -81,6 +84,7 @@ fun ProfileScreen(
     youtubeMyUploads: List<YouTubeVideo> = emptyList(),
     oauthPlaylistsCount: Int = 0,
     oauthChannelsCount: Int = 0,
+    isGuestMode: Boolean = false,
     adaptive: DeviceAdaptiveProfile,
     onOpenGoogleYouTubeLink: () -> Unit,
     onConnectYouTubeOAuth: () -> Unit = {},
@@ -108,9 +112,10 @@ fun ProfileScreen(
       }
   val watchLaterItems = libraryEntries.filter { it.watchLater }
 
+  val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
   LazyColumn(
       modifier = Modifier.fillMaxSize().testTag("profile_screen"),
-      contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 96.dp),
+      contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 112.dp + navBottom),
       verticalArrangement = Arrangement.spacedBy(tokens.spacingUnit),
   ) {
     // Google Account Card
@@ -178,7 +183,7 @@ fun ProfileScreen(
                 },
                 shape = CircleShape,
             ) {
-              Text("Cambiar cuenta")
+              Text(if (isGuestMode) "Iniciar sesión" else "Cambiar cuenta")
             }
           }
         }
@@ -294,47 +299,50 @@ fun ProfileScreen(
     // Google -> YouTube WebView Session Linker (solves bot check inside embedded videos)
     item {
       TubeYouCard(highlighted = !isGoogleYouTubeLinked) {
-        Row(
+        Column(
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Surface(
-              color = if (isGoogleYouTubeLinked) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
-              shape = CircleShape,
-              modifier = Modifier.size(44.dp),
+          Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
           ) {
-            Box(contentAlignment = Alignment.Center) {
-              Icon(
-                  if (isGoogleYouTubeLinked) Icons.Default.CheckCircle else Icons.Default.Link,
-                  contentDescription = null,
-                  tint = if (isGoogleYouTubeLinked) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+            Surface(
+                color = if (isGoogleYouTubeLinked) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer,
+                shape = CircleShape,
+                modifier = Modifier.size(48.dp),
+            ) {
+              Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    if (isGoogleYouTubeLinked) Icons.Default.CheckCircle else Icons.Default.Link,
+                    contentDescription = null,
+                    tint = if (isGoogleYouTubeLinked) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+              }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                  text = if (isGoogleYouTubeLinked) "Sesión de Google vinculada en YouTube" else "Vincular Google al reproductor",
+                  style = MaterialTheme.typography.titleMedium,
+                  fontWeight = FontWeight.Bold,
+              )
+              Text(
+                  text =
+                      if (isGoogleYouTubeLinked)
+                        "Tu reproductor ya usa las cookies de tu cuenta para evitar verificaciones."
+                      else
+                        "Evita el mensaje 'Sign in to confirm you're not a bot' al reproducir vídeos y Shorts.",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = MaterialTheme.colorScheme.onSurfaceVariant,
               )
             }
           }
-          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(
-                text = if (isGoogleYouTubeLinked) "Sesión de Google vinculada en YouTube" else "Vincular Google al reproductor",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text =
-                    if (isGoogleYouTubeLinked)
-                      "Tu reproductor ya usa las cookies de tu cuenta para evitar verificaciones."
-                    else
-                      "Evita el mensaje 'Sign in to confirm you're not a bot' al reproducir vídeos y Shorts.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(4.dp))
-            Button(
-                onClick = onOpenGoogleYouTubeLink,
-                shape = CircleShape,
-                modifier = Modifier.testTag("profile_link_google_youtube_button"),
-            ) {
-              Text(if (isGoogleYouTubeLinked) "Actualizar sesión" else "Vincular ahora")
-            }
+          Button(
+              onClick = onOpenGoogleYouTubeLink,
+              shape = CircleShape,
+              modifier = Modifier.testTag("profile_link_google_youtube_button"),
+          ) {
+            Text(if (isGoogleYouTubeLinked) "Actualizar sesión" else "Vincular ahora")
           }
         }
       }

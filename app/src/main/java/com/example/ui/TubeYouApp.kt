@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.app.Activity
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -132,6 +133,7 @@ fun TubeYouApp(isInPictureInPicture: Boolean) {
         currentUser = auth.currentUser
         if (auth.currentUser != null) {
           localGuestOverride = false
+          scope.launch { prefsStore.setGuestMode(false) }
         }
       }
       Firebase.auth.addAuthStateListener(listener)
@@ -310,10 +312,15 @@ private fun AuthenticatedTubeYouShell(
 
   val oauthConsentLauncher =
       rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
-        val token = AuthManager.extractOAuthTokenFromResult(context, res.data)
-        if (!token.isNullOrBlank()) {
-          vm.onYouTubeOAuthConnected(token, silent = false)
+        if (res.resultCode != Activity.RESULT_OK && res.data == null) {
+          vm.postBanner("Autorización de YouTube cancelada")
+          return@rememberLauncherForActivityResult
         }
+        AuthManager.extractOAuthResult(context, res.data)
+            .onSuccess { token -> vm.onYouTubeOAuthConnected(token, silent = false) }
+            .onFailure { err ->
+              vm.postBanner(err.message ?: "No se pudo completar la autorización de YouTube")
+            }
       }
 
   val startYouTubeOAuth = {
@@ -321,7 +328,11 @@ private fun AuthenticatedTubeYouShell(
         context = context,
         onAuthorized = { token -> vm.onYouTubeOAuthConnected(token, silent = false) },
         onNeedsResolution = { pi ->
-          oauthConsentLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+          runCatching {
+            oauthConsentLauncher.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+          }.onFailure { err ->
+            vm.postBanner(err.localizedMessage ?: "No se pudo abrir el diálogo de autorización OAuth")
+          }
         },
         onError = { err -> vm.postBanner(err) },
     )
@@ -437,12 +448,18 @@ private fun AuthenticatedTubeYouShell(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets(0, 0, 0, 0),
             snackbarHost = {
+              val showBottomMini = !adaptive.useNavigationRail && activeVideo != null && playerState.isMinimized
+              val snackBottom =
+                  when {
+                    adaptive.useNavigationRail || hideNavChrome -> 12.dp
+                    showBottomMini -> 152.dp
+                    else -> 86.dp
+                  }
               SnackbarHost(
                   snackbarHostState,
                   modifier =
-                      if (!adaptive.useNavigationRail && !hideNavChrome)
-                        Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 72.dp)
-                      else Modifier.windowInsetsPadding(WindowInsets.navigationBars),
+                      Modifier.windowInsetsPadding(WindowInsets.navigationBars)
+                          .padding(bottom = snackBottom),
               )
             },
         ) { innerPadding ->
@@ -705,6 +722,7 @@ private fun AuthenticatedTubeYouShell(
                             youtubeMyUploads = youtubeMyUploads,
                             oauthPlaylistsCount = oauthPlaylists.size,
                             oauthChannelsCount = oauthChannels.size,
+                            isGuestMode = isGuestMode,
                             adaptive = adaptive,
                             onOpenGoogleYouTubeLink = { showGoogleYouTubeLinkDialog = true },
                             onConnectYouTubeOAuth = startYouTubeOAuth,

@@ -13,6 +13,8 @@ import com.example.R
 import com.example.adaptive.findActivity
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.ApiException
+import com.google.android.gms.common.api.CommonStatusCodes
 import com.google.android.gms.common.api.Scope
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -186,37 +188,73 @@ object AuthManager {
             )
             .build()
 
-    Identity.getAuthorizationClient(activity)
-        .authorize(authRequest)
-        .addOnSuccessListener { result ->
-          if (result.hasResolution()) {
-            val pi = result.pendingIntent
-            if (pi != null) onNeedsResolution(pi)
-            else onError("Falta PendingIntent para consentimiento OAuth")
-          } else {
-            val token = result.accessToken
-            if (!token.isNullOrBlank()) {
-              onAuthorized(token)
+    runCatching {
+      Identity.getAuthorizationClient(activity)
+          .authorize(authRequest)
+          .addOnSuccessListener { result ->
+            if (result.hasResolution()) {
+              val pi = result.pendingIntent
+              if (pi != null) onNeedsResolution(pi)
+              else onError("Falta PendingIntent para consentimiento OAuth")
             } else {
-              onError("No se obtuvo token OAuth de YouTube")
+              val token = result.accessToken
+              if (!token.isNullOrBlank()) {
+                onAuthorized(token)
+              } else {
+                onError("No se obtuvo token OAuth de YouTube")
+              }
             }
           }
-        }
-        .addOnFailureListener { e ->
-          Log.w(TAG, "YouTube OAuth failed: ${e.message}", e)
-          onError(e.localizedMessage ?: "Error al autorizar YouTube OAuth 2.0")
-        }
-  }
-
-  fun extractOAuthTokenFromResult(context: Context, data: Intent?): String? {
-    val activity = context.findActivity() ?: return null
-    return try {
-      Identity.getAuthorizationClient(activity)
-          .getAuthorizationResultFromIntent(data)
-          .accessToken
-    } catch (e: Exception) {
-      Log.w(TAG, "Failed to parse OAuth result intent: ${e.message}")
-      null
+          .addOnFailureListener { e ->
+            Log.w(TAG, "YouTube OAuth failed: ${e.message}", e)
+            onError(formatOAuthError(e))
+          }
+    }.onFailure { e ->
+      Log.e(TAG, "YouTube OAuth client error: ${e.message}", e)
+      onError(formatOAuthError(e))
     }
   }
+
+  private fun formatOAuthError(e: Throwable): String {
+    val apiEx = e as? ApiException
+    if (apiEx != null) {
+      return when (apiEx.statusCode) {
+        CommonStatusCodes.DEVELOPER_ERROR ->
+            "Error OAuth 10 (DEVELOPER_ERROR): revisa SHA-1, paquete y YouTube Data API v3 en Google Cloud."
+        CommonStatusCodes.CANCELED ->
+            "Autorización de YouTube cancelada."
+        CommonStatusCodes.NETWORK_ERROR ->
+            "Sin conexión para autorizar YouTube."
+        else ->
+            "Error al autorizar YouTube (${apiEx.statusCode}): ${apiEx.localizedMessage ?: "desconocido"}"
+      }
+    }
+    return e.localizedMessage ?: "Error al autorizar YouTube OAuth 2.0"
+  }
+
+  fun extractOAuthResult(context: Context, data: Intent?): Result<String> {
+    val activity =
+        context.findActivity()
+            ?: return Result.failure(IllegalStateException("No se encontró una Activity activa"))
+    if (data == null) {
+      return Result.failure(IllegalStateException("Autorización de YouTube cancelada"))
+    }
+    return try {
+      val token =
+          Identity.getAuthorizationClient(activity)
+              .getAuthorizationResultFromIntent(data)
+              .accessToken
+      if (!token.isNullOrBlank()) {
+        Result.success(token)
+      } else {
+        Result.failure(IllegalStateException("Google no devolvió un token OAuth de YouTube"))
+      }
+    } catch (e: Exception) {
+      Log.w(TAG, "Failed to parse OAuth result intent: ${e.message}", e)
+      Result.failure(IllegalStateException(formatOAuthError(e), e))
+    }
+  }
+
+  fun extractOAuthTokenFromResult(context: Context, data: Intent?): String? =
+      extractOAuthResult(context, data).getOrNull()
 }
